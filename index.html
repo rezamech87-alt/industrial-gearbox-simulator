@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Industrial Gearbox Engineering Simulator — helical &amp; bevel-helical gear units</title>
+    <meta name="claude:search" content="Interactive 3D simulator of industrial helical and bevel-helical gear units built with Three.js. Configure the gear unit, run the drive, switch between cutaway, exploded, bearing and lubrication views, and run experiments, condition monitoring and a guided tour. Independent educational tool inspired by FLENDER gear units, not an official product. Also known as a gearbox configurator or machine-training simulator." />
+    <meta name="description" content="Independent educational 3D simulator of industrial helical (H) and bevel-helical (B) gear units, inspired by FLENDER gear units. Not an official FLENDER tool." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%232271b3'/><circle cx='16' cy='16' r='5' fill='%23f6a900'/></svg>" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="viewport" aria-label="3D view of an industrial gear unit" tabindex="0"></canvas>
+      <div id="labels" class="labels" aria-hidden="true"></div>
+      <header class="topbar" id="topbar"></header>
+      <nav class="viewbar" id="viewbar" aria-label="View modes"></nav>
+      <aside class="panel" id="panel" aria-label="Simulator panel"></aside>
+      <section class="dash" id="dash" aria-label="Live dashboard"></section>
+      <section class="info-card" id="infoCard"></section>
+      <div class="tooltip" id="tooltip"></div>
+      <div class="toasts" id="toasts"></div>
+      <div class="watermark" id="watermark">Independent educational simulator inspired by FLENDER industrial gear units — not an official FLENDER tool · simulated values</div>
+      <div class="caption" id="caption"></div>
+      <div class="modal" id="modal"></div>
+      <div class="loading" id="loading"><div class="spinner"></div><span>Synthesising gear unit…</span></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

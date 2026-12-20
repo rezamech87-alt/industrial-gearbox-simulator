@@ -1,0 +1,9 @@
+node_modules/
+dist/
+screenshots/
+exports/
+# copyrighted manufacturer documents: local reference only, never commit or publish
+docs/sources/
+.DS_Store
+*.log
+.superpowers/
