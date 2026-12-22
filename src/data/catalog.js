@@ -210,12 +210,26 @@ export const BACKSTOP_RULES = {
   ],
 };
 export function backstopAvailable(type, size, lss) {
-  if (size > BACKSTOP_RULES.maxSize) return { ok: false, why: 'size > 22: on request (not listed in MD 20.1 10/23)' };
-  if (type === 'H1') return { ok: false, why: 'H1: backstop not shown in MD 20.1 10/23 drawings — not verified' };
+  if (size > BACKSTOP_RULES.maxSize) return { ok: false, request: true, why: 'size > 22: on request (not listed in MD 20.1 10/23)', whyDe: 'Größe > 22: auf Anfrage (in MD 20.1 10/23 nicht aufgeführt)' };
+  if (type === 'H1') return { ok: false, request: true, why: 'H1: not shown in the MD 20.1 10/23 drawings — on request', whyDe: 'H1: in den Zeichnungen MD 20.1 10/23 nicht gezeigt — auf Anfrage' };
   const hit = BACKSTOP_RULES.notPossible.find((r) => r.type === type && r.lss === lss && size >= r.sizes[0] && size <= r.sizes[1]);
-  if (hit) return { ok: false, why: `MD 20.1 10/24: backstop not possible for ${type}${lss}H sizes ${hit.sizes[0]}–${hit.sizes[1]} (some versions)` };
-  return { ok: true, why: 'MD 20.1 10/23: backstop attached at the highest possible speed position' };
+  if (hit) return { ok: false, why: `MD 20.1 10/24: backstop not possible for ${type}${lss}H sizes ${hit.sizes[0]}–${hit.sizes[1]} (some versions)`, whyDe: `MD 20.1 10/24: Rücklaufsperre bei ${type}${lss}H Größe ${hit.sizes[0]}–${hit.sizes[1]} nicht möglich (einige Ausführungen)` };
+  return { ok: true, why: 'MD 20.1 10/23: backstop attached at the highest possible speed position', whyDe: 'MD 20.1 10/23: Rücklaufsperre an möglichst schnelllaufender Position' };
 }
+
+/**
+ * Torque-limiting backstop (special version): facts from the FLENDER operating instructions for belt-conveyor gear units,
+ * series B3.A, §3.8. No slip torque values are printed there — the slip setting in the simulator is illustrative.
+ */
+export const TORQUE_LIMITING_BACKSTOP = {
+  source: 'FLENDER operating instructions B3.A §3.8; BA 5010 Table 8-1',
+  facts: [
+    { en: 'Combination of a backstop with centrifugally operated sprags and a friction brake; springs set the sliding torque.', de: 'Kombination aus Rücklaufsperre mit fliehkraftabhebenden Klemmkörpern und Reibungsbremse; Federn stellen das Rutschmoment ein.' },
+    { en: 'Slipping protects the gear unit and the sprags against inadmissibly high loads when the drive turns backwards.', de: 'Das Durchrutschen schützt Getriebe und Klemmkörper vor unzulässig hoher Belastung beim Rückdrehen.' },
+    { en: 'On twin drives the reverse load is shared equally between both gear units.', de: 'Bei Doppelantrieben verteilt sich die Rücklast gleichmäßig auf beide Getriebe.' },
+    { en: 'Check the friction linings every 12 months.', de: 'Reibbeläge alle 12 Monate prüfen.' },
+  ],
+};
 
 /** Lubrication options in the catalogue [MD20.1 3/3, 2/6, 10/8–10/9, 10/17] */
 export function lubricationOptions(type, mount) {
@@ -268,14 +282,14 @@ export const AUX_DRIVE = {
   mount: 'H',
   bucketElevator: { sizes: [4, 18], stages: 3, power_kW: [10, 1850], auxPower_kW: [0.75, 37], ratio: [25, 71], torque_kNm: [6.7, 240], mounting: 'horizontal' },
   facts: [
-    'Two auxiliary drives with two different ratings are available for each gear unit size (BA 5010 §3.18).',
-    'Maintenance drive: dimensioned to run the conveyor under no-load conditions at low speed, same direction (BA 5010 §3.18.1).',
-    'Load drive: dimensioned to run a correctly loaded conveyor at low speed, same direction (BA 5010 §3.18.2).',
-    'Coupled through an overrunning clutch in an intermediate flange; the clutch is supplied with oil from the main unit; the auxiliary gear unit has its own oil (BA 5010 §3.18).',
-    'Speed monitoring (pulse encoder in the intermediate flange) is mandatory: for speed > 0 at the auxiliary output the main drive must be switched off automatically; test at least four times a year (BA 5010 §3.18.1).',
-    'Electrically interlock main and auxiliary motors so that only one can be switched on (BA 5010 §3.18.3).',
-    'When driven by the auxiliary drive, the main input shaft and motor also rotate slowly; a brake on the main drive side must be opened (BA 5010 §3.18.3).',
-    'Standard arrangement (MD 20.2 p. 32): the auxiliary drive sits on the free end of the bevel-wheel shaft, opposite the backstop; the backstop is on the output side. The exact position is given in the order dimension drawing.',
+    { en: 'Two auxiliary drives with two different ratings are available for each gear unit size (BA 5010 §3.18).', de: 'Je Getriebegröße gibt es zwei Hilfsantriebe mit unterschiedlicher Leistung (BA 5010 §3.18).' },
+    { en: 'Maintenance drive: dimensioned to run the conveyor under no-load conditions at low speed, same direction (BA 5010 §3.18.1).', de: 'Wartungsantrieb: ausgelegt, um den Förderer unbeladen und langsam in gleicher Drehrichtung zu bewegen (BA 5010 §3.18.1).' },
+    { en: 'Load drive: dimensioned to run a correctly loaded conveyor at low speed, same direction (BA 5010 §3.18.2).', de: 'Lastantrieb: ausgelegt, um den ordnungsgemäß beladenen Förderer langsam in gleicher Drehrichtung zu bewegen (BA 5010 §3.18.2).' },
+    { en: 'Coupled through an overrunning clutch in an intermediate flange; the clutch is supplied with oil from the main unit; the auxiliary gear unit has its own oil (BA 5010 §3.18).', de: 'Verbindung über einen Freilauf im Zwischenflansch; der Freilauf wird mit Öl aus dem Hauptgetriebe versorgt; das Hilfsgetriebe hat eine eigene Ölfüllung (BA 5010 §3.18).' },
+    { en: 'Speed monitoring (pulse encoder in the intermediate flange) is mandatory: for speed > 0 at the auxiliary output the main drive must be switched off automatically; test at least four times a year (BA 5010 §3.18.1).', de: 'Eine Drehzahlüberwachung (Impulsgeber im Zwischenflansch) ist Pflicht: Bei Drehzahl > 0 am Hilfsabtrieb muss der Hauptantrieb automatisch abschalten; mindestens viermal im Jahr prüfen (BA 5010 §3.18.1).' },
+    { en: 'Electrically interlock main and auxiliary motors so that only one can be switched on (BA 5010 §3.18.3).', de: 'Haupt- und Hilfsmotor elektrisch so verriegeln, dass nur einer eingeschaltet werden kann (BA 5010 §3.18.3).' },
+    { en: 'When driven by the auxiliary drive, the main input shaft and motor also rotate slowly; a brake on the main drive side must be opened (BA 5010 §3.18.3).', de: 'Treibt der Hilfsantrieb, drehen Antriebswelle und Hauptmotor langsam mit; eine Bremse auf der Hauptantriebsseite muss geöffnet sein (BA 5010 §3.18.3).' },
+    { en: 'Standard arrangement (MD 20.2 p. 32): the auxiliary drive sits on the free end of the bevel-wheel shaft, opposite the backstop; the backstop is on the output side. The exact position is given in the order dimension drawing.', de: 'Standardanordnung (MD 20.2 S. 32): Der Hilfsantrieb sitzt am freien Ende der Kegelradwelle, gegenüber der Rücklaufsperre; diese liegt auf der Abtriebsseite. Die genaue Lage steht im Auftragsmaßbild.' },
   ],
   // MD 20.2 (2008) p. 15: MOTOX bevel-helical geared motor per main gear unit size (B3.H / T3.H)
   // size: [maintenance drive, P_M kW, load drive, P_M kW]

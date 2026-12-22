@@ -105,7 +105,7 @@ function buildMotor(M, { SH, shaftD, feet = true, flange = false, paint }) {
 }
 
 /** Coupling, local frame: axis +Z, gearbox-side hub at z ∈ [0, Lh], motor-side hub beyond. Returns rotating halves. */
-function buildCoupling(M, kind, d, { brake = false } = {}) {
+function buildCoupling(M, kind, d, { brake = false, maxDisc = Infinity } = {}) {
   const g = new THREE.Group();
   const gearHalf = new THREE.Group();
   const motorHalf = new THREE.Group();
@@ -190,19 +190,20 @@ function buildCoupling(M, kind, d, { brake = false } = {}) {
     length = Lh * 2.61 + 0.004;
   }
   if (brake) {
-    // brake disc on the gearbox-side hub + caliper (fixed)
-    gearHalf.add(cyl(D * 0.9, D * 0.9, 0.012, M.steel, { pos: V3(0, 0, Lh * 0.35) }));
-    const cal = mk(new THREE.BoxGeometry(D * 0.3, D * 0.25, 0.06), M.yellow);
-    cal.position.set(0, D * 0.85, Lh * 0.35);
-    g.add(cal);
-    g.userData.brake = cal;
+    // brake disc on the gearbox-side hub; the fixed caliper is a separate part (buildBrakeCaliper)
+    const Rd = Math.min(D * 0.95, maxDisc);
+    const zd = Lh * 0.35, t = Math.max(0.012, D * 0.05);
+    gearHalf.add(tube(D * 0.3, Rd, t, M.steel, { pos: V3(0, 0, zd) }));
+    const holes = new BoltSet(M.blackSteel, D * 0.03);
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; holes.add(V3(Math.cos(a) * Rd * 0.62, Math.sin(a) * Rd * 0.62, zd + t / 2), Z); }
+    gearHalf.add(holes.build());
+    g.userData.brake = { Rd, zd, t };
   }
   g.userData.length = length;
   g.userData.D = D;
   return { group: g, gearHalf, motorHalf, length };
 }
 
-/** Radial fan wheel, local axis +Z */
 /** Axial fan of the oil–air cooler (electric fan, schematic). */
 function buildFan(M, Rf) {
   const g = new THREE.Group();
@@ -223,6 +224,32 @@ function buildFan(M, Rf) {
  * @param unit result of buildGearUnit
  * @param cfg  simulator configuration
  */
+/** Spring-applied disc-brake caliper in the coupling frame: yoke over the disc edge, two pads, thruster, floor bracket. */
+function buildBrakeCaliper(M, { Rd, zd, t }, floorY) {
+  const g = new THREE.Group();
+  const b = Rd * 0.42, w = t + Rd * 0.42;
+  const x = Rd * 0.86;
+  for (const s of [-1, 1]) {
+    const pad = mk(new THREE.BoxGeometry(b * 0.7, b * 0.8, t * 0.7), M.lining);
+    pad.position.set(x, 0, zd + s * (t / 2 + t * 0.36));
+    const arm = mk(new RoundedBoxGeometry(b * 1.15, b, (w - t) / 2 - t * 0.7, 2, b * 0.06), M.yellow);
+    arm.position.set(x + b * 0.15, 0, zd + s * (t / 2 + t * 0.7 + ((w - t) / 2 - t * 0.7) / 2));
+    g.add(pad, arm);
+  }
+  const yoke = mk(new RoundedBoxGeometry(b * 0.5, b, w, 2, b * 0.06), M.yellow);
+  yoke.position.set(x + b * 0.85, 0, zd);
+  g.add(yoke, cyl(b * 0.3, b * 0.3, b * 0.9, M.blackSteel, { pos: V3(x + b * 0.1, 0, zd + w / 2 + b * 0.4) })); // spring thruster
+  if (floorY != null) {
+    const H = -floorY - b / 2;
+    const post = mk(new THREE.BoxGeometry(b * 0.5, H, w * 0.8), M.frame);
+    post.position.set(x + b * 0.85, -b / 2 - H / 2, zd);
+    const foot = mk(new THREE.BoxGeometry(b * 1.5, 0.015, w * 1.5), M.frame);
+    foot.position.set(x + b * 0.85, floorY + 0.0075, zd);
+    g.add(post, foot);
+  }
+  return g;
+}
+
 export function buildDrivetrain(M, unit, cfg) {
   const { root, parts, anchors, train, shaftD, L, W, h } = unit;
   const isB = train.family === 'B';
@@ -261,7 +288,7 @@ export function buildDrivetrain(M, unit, cfg) {
     const lantern = !!cfg.bellHousing && !isB;
     const cp = part('coupling', `coupling_${cfg.startMode === 'FLUDEX' ? 'FLUDEX' : cfg.coupling || 'NEUPEX'}`, { explode: inDir.clone().multiplyScalar(0.35) });
     const cplKind = cfg.startMode === 'FLUDEX' ? 'FLUDEX' : cfg.coupling || 'NEUPEX';
-    const cpl = buildCoupling(M, cplKind, Math.max(dH, dMot), { brake: cfg.auxDrive && cfg.auxDrive !== 'none' && cfg.brake !== false });
+    const cpl = buildCoupling(M, cplKind, Math.max(dH, dMot), { brake: !!cfg.brake, maxDisc: lantern ? Math.min(unit.bossR[0], SH) * 0.8 : Infinity });
     const cg = alongDir(cpl.group, inDir);
     // the coupling hub starts slightly before the shaft end (hub seated on the shaft)
     const hubStart = hssEnd.end.clone().addScaledVector(inDir, -Math.min(0.6 * cpl.length / 2.6, dH * 1.0));
@@ -270,6 +297,14 @@ export function buildDrivetrain(M, unit, cfg) {
     rotor(cpl.gearHalf, { src: 'shaft', shaft: 0 }, Z);
     rotor(cpl.motorHalf, { src: 'motor' }, Z);
     extras.coupling = cpl;
+    if (cpl.group.userData.brake) {
+      const brk = part('brake', 'brake', { explode: inDir.clone().multiplyScalar(0.35).add(V3(isB ? 0 : 0.2, 0, isB ? 0.2 : 0)) });
+      const cal = buildBrakeCaliper(M, cpl.group.userData.brake, lantern ? null : -h);
+      cal.position.copy(hubStart);
+      cal.quaternion.copy(cg.quaternion);
+      brk.group.add(cal);
+      extras.brake = brk;
+    }
     const motorStart = hubStart.clone().addScaledVector(inDir, cpl.length + 0.004);
     const mp = part('motor', 'motor', { explode: inDir.clone().multiplyScalar(0.8) });
     const mot = buildMotor(M, { SH, shaftD: dMot, feet: !lantern, flange: lantern });
@@ -334,8 +369,10 @@ export function buildDrivetrain(M, unit, cfg) {
     if (e && face) {
       const bp = part('backstop', 'backstop', { explode: V3(0, 0, sz * 0.45), view: 'backstop' });
       const d = shaftD[i];
-      const rIn = d * 0.62, rOut = d * 1.05, Rh = d * 1.45;
-      const len = d * 0.75 + 0.02;
+      const limited = cfg.backstopType === 'torqueLimiting';
+      const rIn = d * 0.62, rOut = d * 1.05, Rh = d * (limited ? 1.75 : 1.45);
+      const lenS = d * 0.75 + 0.02; // sprag clutch
+      const len = lenS + (limited ? d * 0.62 + 0.012 : 0); // + friction pack
       const grp = new THREE.Group();
       grp.position.copy(face.face);
       alongDir(grp, V3(0, 0, sz));
@@ -348,17 +385,31 @@ export function buildDrivetrain(M, unit, cfg) {
       housing.add(bb.build());
       grp.add(housing);
       // outer race (stationary) + inner race and sprag cage (rotate with the shaft)
-      const outer = tube(rOut, rOut * 1.02 + 0.004, len * 0.6, M.bearingRace, { pos: V3(0, 0, len * 0.45) });
+      const outer = tube(rOut, rOut * 1.02 + 0.004, lenS * 0.6, M.bearingRace, { pos: V3(0, 0, lenS * 0.45) });
       grp.add(outer);
+      if (limited) {
+        // friction pack: the outer race is not bolted to the housing but clamped between friction linings; a ring of
+        // springs presses the plates together and so sets the slip torque (illustrative geometry, FLENDER B3.A §3.8)
+        const tp = d * 0.05 + 0.002, r0 = rOut * 0.62, r1 = rOut * 1.42;
+        let z = lenS * 0.78;
+        outer.add(tube(rOut * 0.96, rOut * 1.3, tp, M.bearingRace, { pos: V3(0, 0, lenS * 0.78 - lenS * 0.45 - tp / 2) })); // flange of the race
+        for (let k = 0; k < 5; k++) { grp.add(tube(r0, k % 2 ? r1 : r1 * 0.96, tp, k % 2 ? M.steel : M.lining, { pos: V3(0, 0, z + tp / 2) })); z += tp * 1.02; }
+        grp.add(tube(r0, r1, tp * 1.6, M.blackSteel, { pos: V3(0, 0, z + tp * 0.8) })); // pressure plate
+        z += tp * 1.6;
+        const Ls = len - z, rs = d * 0.085, nT = 5;
+        const helix = new THREE.CatmullRomCurve3(Array.from({ length: nT * 10 + 1 }, (_, k) => { const a = (k / 10) * Math.PI * 2; return V3(Math.cos(a) * rs, Math.sin(a) * rs, (k / (nT * 10)) * Ls); }));
+        const sg = new THREE.TubeGeometry(helix, nT * 14, rs * 0.24, 6);
+        for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2, s = mk(sg, M.spring); s.position.set(Math.cos(a) * rOut * 1.05, Math.sin(a) * rOut * 1.05, z); grp.add(s); }
+      }
       const inner = new THREE.Group();
-      inner.position.z = len * 0.45;
-      inner.add(tube(d * 0.5, rIn, len * 0.6, M.bearingRace));
+      inner.position.z = lenS * 0.45;
+      inner.add(tube(d * 0.5, rIn, lenS * 0.6, M.bearingRace));
       const nSp = Math.max(14, Math.round((Math.PI * 2 * (rIn + rOut) / 2) / ((rOut - rIn) * 0.55)));
-      const spG = new THREE.BoxGeometry((rOut - rIn) * 0.28, (rOut - rIn) * 0.92, len * 0.5);
+      const spG = new THREE.BoxGeometry((rOut - rIn) * 0.28, (rOut - rIn) * 0.92, lenS * 0.5);
       const sprags = new THREE.InstancedMesh(spG, M.sprag, nSp);
       sprags.castShadow = true;
       inner.add(sprags);
-      inner.add(tube((rIn + rOut) / 2 - (rOut - rIn) * 0.08, (rIn + rOut) / 2 + (rOut - rIn) * 0.08, len * 0.55, M.cage, { seg: 48 }));
+      inner.add(tube((rIn + rOut) / 2 - (rOut - rIn) * 0.08, (rIn + rOut) / 2 + (rOut - rIn) * 0.08, lenS * 0.55, M.cage, { seg: 48 }));
       grp.add(inner);
       extra.push({ pivot: inner, src: { src: 'shaft', shaft: i }, axis: Z.clone(), q0: new THREE.Quaternion(), sense: sz * Math.sign(train.shafts[i].axis[2] || 1) });
       extras.backstop = { group: bp.group, housing, inner, sprags, nSp, rIn, rOut, len, shaft: i, side: sz };
@@ -561,7 +612,9 @@ export function buildDrivetrain(M, unit, cfg) {
     extra.push({ pivot: pm.rotor, src: { src: 'pump' }, axis: Z.clone(), q0: new THREE.Quaternion() });
     const pump = cyl(0.04, 0.04, 0.06, M.paintDark, { axis: X, pos: V3(px + 0.09, -h + 0.09, pz) });
     pp.group.add(pump);
+    const hasFilter = !!cfg.filter;
     // filter canister
+    if (hasFilter) {
     const fp = part('filter', 'filter', { explode: V3(0.5, 0.2, 0.3), view: 'lube' });
     const filt = cyl(0.035, 0.035, 0.14, M.paintDark, { axis: Y, pos: V3(px + 0.09, -h + 0.25, pz + 0.09) });
     fp.group.add(filt);
@@ -575,6 +628,8 @@ export function buildDrivetrain(M, unit, cfg) {
       lever.position.set(px + 0.13, -h + 0.355, pz + 0.12);
       fp.group.add(lever);
     }
+    anchors.filter = filt.position.clone();
+    }
     // piping: suction from the sump, pressure line to a distributor pipe above the meshes
     const pipeMat = M.zinc;
     const suction = new THREE.CatmullRomCurve3([V3(endX - 0.05, anchors.oil.bottom + 0.03, W / 2 - 0.06), V3(endX + 0.03, anchors.oil.bottom + 0.03, W / 2 - 0.06), V3(endX + 0.06, -h + 0.09, pz), V3(px + 0.06, -h + 0.09, pz)]);
@@ -582,14 +637,36 @@ export function buildDrivetrain(M, unit, cfg) {
     const topY = (unit.hHigh) * 0.82;
     // pressure line: filter → up the end wall → through the wall into the distributor pipe
     const din = anchors.flow.distribIn || V3(endX, topY, 0);
-    const pressure = new THREE.CatmullRomCurve3([V3(px + 0.09, -h + 0.32, pz + 0.09), V3(px + 0.09, din.y + 0.05, pz + 0.09), V3(endX + 0.05, din.y + 0.05, 0.06), V3(endX + 0.05, din.y, 0), din.clone().add(V3(-0.03, 0, 0))], false, 'centripetal');
+    const pressure = new THREE.CatmullRomCurve3([V3(px + 0.09, hasFilter ? -h + 0.32 : -h + 0.12, pz + (hasFilter ? 0.09 : 0)), V3(px + 0.09, din.y + 0.05, pz + (hasFilter ? 0.09 : 0)), V3(endX + 0.05, din.y + 0.05, 0.06), V3(endX + 0.05, din.y, 0), din.clone().add(V3(-0.03, 0, 0))], false, 'centripetal');
     pp.group.add(mk(new THREE.TubeGeometry(pressure, 60, 0.008, 8), pipeMat));
     pp.group.add(cyl(0.016, 0.016, 0.012, M.zinc, { axis: X, pos: V3(endX + 0.006, din.y, 0) })); // wall flange
     anchors.flow.suction = suction;
     anchors.flow.pressure = pressure;
     anchors.flow.distribY = anchors.flow.distribY ?? topY;
     anchors.pump = V3(px + 0.09, -h + 0.09, pz);
-    anchors.filter = filt.position.clone();
+  } else if (cfg.filter) {
+    // splash-lubricated unit: off-line filter with its own small pump, hoses to and from the end wall (illustrative)
+    const fp = part('filter', 'filter', { explode: V3(0.45, 0, 0.2), view: 'lube' });
+    const px = endX + 0.2, pz = W * 0.2;
+    const base = mk(new THREE.BoxGeometry(0.24, 0.02, 0.24), M.frame);
+    base.position.set(px, -h + 0.01, pz);
+    fp.group.add(base);
+    const pm = buildMotor(M, { SH: 0.06, shaftD: 0.018, feet: true });
+    const pg = new THREE.Group();
+    pg.add(alongDir(pm.group, X));
+    pg.position.set(px + 0.02, -h + 0.08, pz + 0.04);
+    fp.group.add(pg);
+    extra.push({ pivot: pm.rotor, src: { src: 'pump' }, axis: Z.clone(), q0: new THREE.Quaternion() });
+    const cx = px - 0.05, cz = pz - 0.06;
+    fp.group.add(cyl(0.04, 0.04, 0.2, M.paintDark, { axis: Y, pos: V3(cx, -h + 0.14, cz) }), cyl(0.046, 0.046, 0.035, M.zinc, { axis: Y, pos: V3(cx, -h + 0.255, cz) }));
+    fp.group.add(cyl(0.022, 0.022, 0.012, M.gaugeBack, { axis: X, pos: V3(cx + 0.05, -h + 0.255, cz) })); // clogging indicator
+    const yLo = anchors.oil.bottom + 0.03, yHi = Math.min(-0.03, anchors.oil.levelY + 0.05);
+    for (const [y, z0, y1] of [[yLo, pz + 0.05, -h + 0.08], [yHi, pz - 0.09, -h + 0.255]]) {
+      const run = new THREE.CatmullRomCurve3([V3(endX - 0.01, y, z0), V3(endX + 0.05, y, z0), V3(cx - 0.05, y1, z0 > pz ? pz + 0.04 : cz), V3(cx, y1, z0 > pz ? pz + 0.04 : cz)]);
+      fp.group.add(mk(new THREE.TubeGeometry(run, 30, 0.009, 8), M.rubber));
+      fp.group.add(cyl(0.017, 0.017, 0.014, M.zinc, { axis: X, pos: V3(endX + 0.006, y, z0) }));
+    }
+    anchors.filter = V3(cx, -h + 0.14, cz);
   }
   if (cfg.lube === 'shaftPump') {
     const sp = part('shaftPump', 'shaftPump', { explode: V3(0, 0, -0.3), view: 'lube' });

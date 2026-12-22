@@ -20,9 +20,9 @@ export function drawPlate(texture, d) {
   g.fillStyle = '#8b9196';
   for (const [x, y] of [[40, 40], [W - 40, 40], [40, H - 40], [W - 40, H - 40]]) { g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fill(); }
   g.fillStyle = '#1d2226';
-  g.font = '700 40px Inter, Arial, sans-serif';
+  g.font = '700 40px Barlow, Arial, sans-serif';
   g.fillText('GEAR UNIT  ·  SIMULATOR PLATE', 70, 92);
-  g.font = '500 20px Inter, Arial, sans-serif';
+  g.font = '500 20px Barlow, Arial, sans-serif';
   g.fillStyle = '#5b2a20';
   g.fillText('Educational simulator — not a manufacturer rating plate', 70, 122);
   g.fillStyle = '#1d2226';
@@ -38,8 +38,8 @@ export function drawPlate(texture, d) {
   ];
   let y = 180;
   for (const [k, v] of rows) {
-    g.font = '500 26px Inter, Arial, sans-serif'; g.fillStyle = '#4a5157'; g.fillText(k, 70, y);
-    g.font = '700 31px "JetBrains Mono", Menlo, monospace'; g.fillStyle = '#111518'; g.fillText(v, 340, y);
+    g.font = '500 26px Barlow, Arial, sans-serif'; g.fillStyle = '#4a5157'; g.fillText(k, 70, y);
+    g.font = '700 31px "Barlow Semi Condensed", Arial, sans-serif'; g.fillStyle = '#111518'; g.fillText(v, 340, y);
     g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1; g.beginPath(); g.moveTo(70, y + 14); g.lineTo(W - 70, y + 14); g.stroke();
     y += 54;
   }

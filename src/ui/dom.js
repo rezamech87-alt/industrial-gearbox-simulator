@@ -6,6 +6,21 @@ export const lang = { cur: 'en' };
 export const tr = (en, de) => (lang.cur === 'de' && de ? de : en);
 export const trObj = (o) => (o ? (lang.cur === 'de' && o.de ? o.de : o.en) : '');
 
+/** German texts for the status strings that the simulation core reports in English. */
+const STATE_DE = {
+  STOPPED: 'STEHT', READY: 'BEREIT', MAIN_STARTING: 'HOCHLAUF', MAIN_RUNNING: 'LÄUFT', MAIN_STOPPING: 'AUSLAUF', STOPPING: 'AUSLAUF',
+  AUX_STARTING: 'HILFSANTRIEB HOCHLAUF', AUX_RUNNING: 'HILFSANTRIEB LÄUFT', AUX_STOPPING: 'HILFSANTRIEB AUSLAUF', FAULT: 'STÖRUNG',
+  'LOCKED · holding reverse load': 'GESPERRT · hält die Last', 'SLIPPING · torque limited': 'RUTSCHT · Moment begrenzt', free: 'frei',
+  'free-wheeling · sprags lifted (wear-free)': 'Freilauf · Klemmkörper abgehoben (verschleißfrei)', 'free-wheeling · sprags in contact': 'Freilauf · Klemmkörper schleifen',
+  'n/a': 'nicht vorhanden', 'closed · holding': 'zu · hält', 'closed · braking': 'zu · bremst', open: 'offen',
+  'seized (fault)': 'blockiert (Fehler)', 'engaged (aux drives)': 'eingekuppelt (Hilfsantrieb treibt)', 'free-wheeling (main drives)': 'Freilauf (Hauptantrieb treibt)',
+  'Auxiliary motor off': 'Hilfsmotor aus', 'Auxiliary output speed = 0 (speed monitor)': 'Hilfsabtrieb steht (Drehzahlwächter)',
+  'Speed monitoring healthy (mandatory, BA 5010 §3.18.1)': 'Drehzahlüberwachung in Ordnung (Pflicht, BA 5010 §3.18.1)', 'Power supply available': 'Netz vorhanden',
+  'No active fault': 'Keine Störung', 'Auxiliary drive installed': 'Hilfsantrieb angebaut', 'Main motor switched off (electrical interlock)': 'Hauptmotor aus (elektrische Verriegelung)',
+  'Main drive at standstill': 'Hauptantrieb steht', 'Overrunning clutch healthy': 'Freilauf in Ordnung', 'Speed monitoring healthy': 'Drehzahlüberwachung in Ordnung', Lubrication: 'Schmierung',
+};
+export const trState = (s) => (lang.cur === 'de' ? STATE_DE[s] ?? s : String(s ?? '').replace(/^([A-Z]+)_([A-Z]+)$/, '$1 $2'));
+
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -72,8 +87,9 @@ export function seg(options, value, onChange, { cls = '' } = {}) {
   return h('div', { class: `seg ${cls}` }, options.map(([v, txt, title]) => h('button', { class: String(v) === String(value) ? 'on' : '', title, onclick: () => onChange(v) }, txt)));
 }
 
+const secOpen = {}; // sections keep their open/closed state when a panel is rendered again
 export function section(title, body, { open = true, level, tag, id } = {}) {
-  const det = h('details', { class: 'sec', open, 'data-level': level, id }, h('summary', {}, h('span', {}, title), tag || null), h('div', { class: 'sec-b' }, body));
+  const det = h('details', { class: 'sec', open: id && id in secOpen ? secOpen[id] : open, 'data-level': level, 'data-sec': id, ontoggle: (e) => { if (id) secOpen[id] = e.target.open; } }, h('summary', {}, h('span', {}, title), tag || null), h('div', { class: 'sec-b' }, body));
   return det;
 }
 

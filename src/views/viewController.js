@@ -125,6 +125,9 @@ export class ViewController {
     const showMachine = ['drivetrain', 'loadpath'].includes(mode);
     // close-up bearing view: hide accessories that sit in front of the bearing seats
     for (const id of ['fanCowl', 'fanGrid', 'auxMotor', 'auxGear', 'speedSensor']) if (P[id]) P[id].group.visible = mode !== 'bearing' && mode !== 'lube';
+    // backstop on the input shaft of H units sits under the air guide cover: take the cover off in the backstop view
+    if (mode === 'backstop' && u.extras?.backstop?.shaft === 0) for (const id of ['fanCowl', 'fanGrid', 'fan']) if (P[id]) P[id].group.visible = false;
+    else if (P.fan && mode !== 'lube') P.fan.group.visible = true;
     for (const p of Object.values(P)) {
       if (p.kind.startsWith('machine_')) p.group.visible = showMachine;
     }
@@ -151,7 +154,7 @@ export class ViewController {
     const sph = box.getBoundingSphere(new THREE.Sphere());
     const cam = this.stage.camera;
     const vfov = (cam.fov * Math.PI) / 180;
-    const fitD = (k) => (sph.radius / Math.sin(Math.min(vfov, vfov * cam.aspect) / 2)) * k;
+    const fitD = (k) => (sph.radius / Math.sin(Math.min(vfov, vfov * (cam.userData.freeAspect ?? cam.aspect)) / 2)) * k;
     const around = (dir, k, dy = 0) => { tgt = sph.center.clone().add(new THREE.Vector3(0, dy, 0)); pos = tgt.clone().add(dir.clone().normalize().multiplyScalar(fitD(k))); };
     switch (mode) {
       case 'cutaway': case 'transparent':
@@ -199,7 +202,7 @@ export class ViewController {
         const dir = n.multiplyScalar(1).add(new THREE.Vector3(0.45, 0.55, 0)).normalize();
         const r = Math.max(s.radius, mode === 'backstop' ? 0.16 : 0.2);
         tgt = s.center.clone();
-        pos = s.center.clone().add(dir.multiplyScalar((r / Math.sin(Math.min(vfov, vfov * cam.aspect) / 2)) * (mode === 'backstop' ? 1.5 : 1.15)));
+        pos = s.center.clone().add(dir.multiplyScalar((r / Math.sin(Math.min(vfov, vfov * (cam.userData.freeAspect ?? cam.aspect)) / 2)) * (mode === 'backstop' ? 1.5 : 1.15)));
         break;
       }
       case 'drivetrain': {
@@ -208,7 +211,7 @@ export class ViewController {
         for (const p of Object.values(u.parts)) if (!p.kind.startsWith('machine_')) dbox.expandByObject(p.group);
         const s = dbox.getBoundingSphere(new THREE.Sphere());
         tgt = s.center.clone();
-        pos = s.center.clone().add(new THREE.Vector3(0.55, 0.5, 1).normalize().multiplyScalar(s.radius / Math.sin(Math.min(vfov, vfov * cam.aspect) / 2) * 1.02));
+        pos = s.center.clone().add(new THREE.Vector3(0.55, 0.5, 1).normalize().multiplyScalar(s.radius / Math.sin(Math.min(vfov, vfov * (cam.userData.freeAspect ?? cam.aspect)) / 2) * 1.02));
         break;
       }
       default:
@@ -218,16 +221,25 @@ export class ViewController {
     this.flyTo(pos, tgt, instant ? 0 : 1.2);
   }
 
-  /** Fly the camera in front of a part (e.g. the rating plate on the back wall). */
+  /** Fly the camera to a part, looking from the side of the gear unit it is mounted on. */
   showPart(id) {
     const p = this.unit?.parts[id];
     if (!p) return;
     const box = new THREE.Box3().setFromObject(p.group);
     if (box.isEmpty()) return;
     const c = box.getCenter(new THREE.Vector3());
-    const n = new THREE.Vector3(0, 0, Math.sign(this.holder.worldToLocal(c.clone()).z) || 1).transformDirection(this.holder.matrixWorld);
-    const d = Math.max(0.6, box.getSize(new THREE.Vector3()).length() * 4);
-    this.flyTo(c.clone().addScaledVector(n, d).add(new THREE.Vector3(0, d * 0.25, 0)), c);
+    const l = this.holder.worldToLocal(c.clone()), u = this.unit;
+    // outward direction: the housing face(s) the part lies beyond; parts inside the housing are seen from the front
+    const out = [l.x / (u.L / 2), l.y / (l.y > 0 ? u.hHigh : u.h), l.z / (u.W / 2)];
+    const n = new THREE.Vector3(Math.abs(out[0]) > 0.92 ? Math.sign(l.x) : 0, l.y > 0 && out[1] > 0.92 ? 1 : 0, Math.abs(out[2]) > 0.92 ? Math.sign(l.z) : 0);
+    if (n.lengthSq() === 0) n.set(0, 0, 1);
+    if (n.x === 0) n.x = 0.45; else if (n.z === 0) n.z = 0.7; // three-quarter view
+    if (n.y === 0) n.y = 0.45;
+    n.normalize().transformDirection(this.holder.matrixWorld);
+    const cam = this.stage.camera, vf = (cam.fov * Math.PI) / 180;
+    const r = Math.max(0.12, u.L * 0.16, box.getBoundingSphere(new THREE.Sphere()).radius);
+    const d = (r / Math.sin(Math.min(vf, vf * (cam.userData.freeAspect ?? 1)) / 2)) * 1.6;
+    this.flyTo(c.clone().addScaledVector(n, d), c);
   }
 
   flyTo(pos, tgt, dur = 1.2) {

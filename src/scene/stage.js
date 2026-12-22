@@ -11,33 +11,33 @@ export function createStage(canvas, { capture = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: capture, stencil: false });
   renderer.setPixelRatio(capture ? 1 : Math.min(window.devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.NeutralToneMapping; // keeps paint colours (RAL 5015 / 1003) true, unlike a filmic curve
+  renderer.toneMappingExposure = 0.86;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.localClippingEnabled = true;
 
   const scene = new THREE.Scene();
-  const bg = new THREE.Color(0x0b0e13);
+  const bg = new THREE.Color(0xdfe4e8);
   scene.background = bg;
   scene.fog = new THREE.Fog(bg, 8, 30);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.7;
+  scene.environmentIntensity = 0.42;
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 120);
   camera.position.set(2.2, 1.4, 2.6);
 
-  const hemi = new THREE.HemisphereLight(0xc6dbff, 0x1a1410, 0.4);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8d9296, 0.35);
   scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xfff2e2, 2.8);
+  const key = new THREE.DirectionalLight(0xfff8ef, 2.2);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.bias = -0.0003;
   key.shadow.normalBias = 0.02;
   scene.add(key, key.target);
-  const rim = new THREE.DirectionalLight(0x86b8ff, 1.5);
+  const rim = new THREE.DirectionalLight(0xffffff, 0.7);
   scene.add(rim);
   const fill = new THREE.DirectionalLight(0xffffff, 0.5);
   scene.add(fill);
@@ -47,23 +47,26 @@ export function createStage(canvas, { capture = false } = {}) {
     c.width = c.height = 1024;
     const g = c.getContext('2d');
     const grd = g.createRadialGradient(512, 512, 40, 512, 512, 512);
-    grd.addColorStop(0, '#161c26');
-    grd.addColorStop(0.4, '#0f131a');
-    grd.addColorStop(1, '#0b0e13');
+    grd.addColorStop(0, '#d3d8dc');
+    grd.addColorStop(0.45, '#d9dee2');
+    grd.addColorStop(1, '#dfe4e8');
     g.fillStyle = grd;
     g.fillRect(0, 0, 1024, 1024);
-    g.strokeStyle = 'rgba(120,160,220,0.04)';
+    g.strokeStyle = 'rgba(60,80,100,0.05)';
     for (let i = 0; i <= 1024; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 1024); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(1024, i); g.stroke(); }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     return t;
   })();
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshStandardMaterial({ map: floorTex, color: 0x7d838d, roughness: 0.85, metalness: 0, envMapIntensity: 0.2 }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshStandardMaterial({ map: floorTex, color: 0xe4e6e8, roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   floor.name = 'floor';
   scene.add(floor);
+
+  const head = new THREE.DirectionalLight(0xffffff, 1.05); // travels with the camera, no shadow
+  scene.add(head, head.target);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
@@ -97,26 +100,27 @@ export function createStage(canvas, { capture = false } = {}) {
     camera.updateProjectionMatrix();
   }
 
-  const inset = { right: 0, bottom: 0, left: 0 };
+  // screen edges covered by the UI (px): the optical centre and the field of view follow the free area
+  const inset = { right: 0, bottom: 0, left: 0, top: 0 };
   function resize() {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
-    const r = Math.min(inset.right, w * 0.45);
-    const b = Math.min(inset.bottom, h * 0.5);
-    if (r > 0 || b > 0) {
-      camera.aspect = (w + r) / (h + b);
-      camera.setViewOffset(w + r, h + b, r, b, w, h);
-    } else {
-      camera.aspect = w / h;
-      camera.clearViewOffset();
-    }
-    camera.zoom = (h / (h + b));
+    const kx = Math.min(1, (w * 0.7) / Math.max(1, inset.left + inset.right)), ky = Math.min(1, (h * 0.5) / Math.max(1, inset.top + inset.bottom));
+    const l = inset.left * kx, r = inset.right * kx, t = inset.top * ky, b = inset.bottom * ky;
+    const fw = w + Math.abs(r - l), fh = h + Math.abs(b - t);
+    camera.aspect = fw / fh;
+    if (fw > w || fh > h) camera.setViewOffset(fw, fh, Math.max(0, r - l), Math.max(0, b - t), w, h);
+    else camera.clearViewOffset();
+    camera.zoom = (h - t - b) / fh; // the free height spans the camera's vertical field of view
+    camera.userData.freeAspect = (w - l - r) / (h - t - b);
     camera.updateProjectionMatrix();
   }
-  function setPanelInset(right, bottom = 0) { inset.right = right; inset.bottom = bottom; resize(); }
+  /** Keep the camera light behind the viewer (called every frame). */
+  function followLight() { head.position.copy(camera.position); head.target.position.copy(controls.target); }
+  function setPanelInset(right, bottom = 0, left = 0, top = 0) { Object.assign(inset, { right, bottom, left, top }); resize(); }
 
-  return { renderer, scene, camera, controls, resize, setPanelInset, fitTo, frame, lights: { key, rim, fill, hemi }, floor };
+  return { renderer, scene, camera, controls, followLight, resize, setPanelInset, fitTo, frame, lights: { key, rim, fill, hemi }, floor };
 }
 
 /** Capture mode: render at the page's device pixel ratio (the exporter sets viewport × DPR = output size). */

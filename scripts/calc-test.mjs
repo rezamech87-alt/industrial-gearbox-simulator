@@ -134,6 +134,84 @@ try {
   check('Aux output speed ≈ n_aux/(i_aux·i_main,remaining)', near(Math.abs(s3.nLss), nAuxExp, nAuxExp * 0.08), `n2 ${Math.abs(s3.nLss).toFixed(3)} rpm vs ${nAuxExp.toFixed(3)} (clutch ${s3.clutch})`);
   check('Main start blocked while aux runs', sim3.startMain(1) === false);
   check('Aux reverse rejected', sim3.startAux(-1) === false);
+
+  // --- torque-limiting backstop: holds below its slip torque, slips (without exceeding it) above
+  const steps = (S, sec) => { for (let k = 0; k < sec * 60; k++) S.step(1 / 60); };
+  const runDown = (extra) => { const S = new ph.DriveSim(); S.configure(b3t, mkCfg(extra)); S.reset(); S.startMain(1); steps(S, 15); S.powerFailure(); steps(S, 20); return S; };
+  const tl = runDown({ backstopType: 'torqueLimiting', backstopSlip: 1.2 });
+  check('Torque-limiting backstop holds a load below its slip torque', Math.abs(tl.nHss) < 0.01 && /LOCKED/.test(tl.backstop), `${tl.backstop}, Tbs ${(tl.Tbs / 1000).toFixed(2)} kNm`);
+  const ts = runDown({ backstopType: 'torqueLimiting', backstopSlip: 0.3 });
+  check('Torque-limiting backstop slips above its slip torque', ts.nHss < -1 && /SLIPPING/.test(ts.backstop) && !/fault/.test(ts.backstop), `${ts.backstop}, n1 ${ts.nHss.toFixed(0)} rpm`);
+  check('Slipping backstop transmits exactly its slip torque', near(ts.Tbs, ts.TbsSlip, 1e-6) && ts.TbsPeak <= ts.TbsSlip + 1e-6, `${ts.Tbs.toFixed(0)} Nm, limit ${ts.TbsSlip.toFixed(0)} Nm`);
+  check('Slipping is slower than running back without a backstop', Math.abs(ts.nHss) < Math.abs(sim2.nHss), `${ts.nHss.toFixed(0)} vs ${sim2.nHss.toFixed(0)} rpm`);
+
+  // --- holding brake on the main drive side
+  const br = runDown({ backstop: false, brake: true });
+  check('Holding brake holds the loaded conveyor without a backstop', Math.abs(br.nHss) < 0.01 && /closed/.test(br.brake), br.brake);
+  br.restorePower();
+  check('Brake opens and the drive starts again', br.startMain(1) === true && (steps(br, 15), br.state === 'MAIN_RUNNING') && br.brake === 'open', `${br.state}, brake ${br.brake}`);
+  const nb = runDown({});
+  check('No brake fitted → brake state n/a', nb.brake === 'n/a');
+  const ba = new ph.DriveSim(); ba.configure(b3t, mkCfg({ brake: true, auxDrive: 'maintenance', loaded: false })); ba.reset(); ba.startAux(1); steps(ba, 15);
+  check('Brake is open while the auxiliary drive runs', ba.state === 'AUX_RUNNING' && ba.brake === 'open' && ba.nHss > 1, `${ba.state}, n1 ${ba.nHss.toFixed(1)} rpm`);
+
+  // --- options board
+  {
+  const { DEFAULTS, derive } = await load('/src/app/config.js');
+  const { optionBoard } = await load('/src/app/options.js');
+  const { expertCheck } = await load('/src/app/expert.js');
+  const { unitPatch } = await load('/src/app/config.js');
+  const mk = (p = {}) => { const c = { ...structuredClone(DEFAULTS), ...p }; const d = derive(c); return { c, d, b: optionBoard(c, d), x: expertCheck(c, d) }; };
+  const pick = (r, id, v) => r.b.find((o) => o.id === id)?.choices.find((q) => q.id === v);
+  const IDS = ['backstop', 'aux', 'brake', 'cooling', 'lube', 'filter', 'heater', 'seal', 'sensors', 'lss', 'lantern', 'support'];
+  const base = mk();
+  check('Options board lists every option', IDS.every((i) => base.b.some((o) => o.id === i)) && base.b.length === IDS.length, base.b.map((o) => o.id).join(' '));
+  const bad = [], badChoice = [], lost = [];
+  for (const type of cat.TYPES) for (const mode of ['catalogue', 'generic']) for (const size of [cat.catalogueSizes(type)[0], cat.catalogueSizes(type).at(-1)]) {
+    const u = { ...structuredClone(DEFAULTS), mode }; Object.assign(u, unitPatch(u, { type, size }));
+    const r = mk(u);
+    if (r.d.msgs.some((m) => m.level === 'error')) lost.push(`${type}-${size} ${mode}: ${r.d.msgs.find((m) => m.level === 'error').en}`);
+    for (const o of r.b) {
+      if (!o.name.en || !o.name.de || !o.what.en || !o.what.de || !o.when.en || !o.when.de) bad.push(`${o.id} texts`);
+      if (o.choices.filter((q) => q.active).length !== 1) bad.push(`${type}-${size} ${o.id}: ${o.choices.filter((q) => q.active).length} active`);
+      for (const q of o.choices) {
+        if (!['documented', 'request', 'blocked'].includes(q.status) || !q.en || !q.de || !q.why?.en || !q.why?.de) bad.push(`${type} ${o.id}.${q.id}`);
+        if (!Object.keys(q.patch).every((k) => k in DEFAULTS)) bad.push(`${o.id}.${q.id} patch key`);
+        if (q.status === 'blocked') continue;
+        const n = mk({ ...u, ...q.patch });
+        if (!pick(n, o.id, q.id)?.active) badChoice.push(`${type}-${size} ${o.id}.${q.id} not active after choosing`);
+        const e = n.d.msgs.find((m) => m.level === 'error');
+        if (e) badChoice.push(`${type}-${size} ${mode} ${o.id}.${q.id}: ${e.en}`);
+      }
+    }
+  }
+  check('Every option has complete texts, one active variant and valid keys', bad.length === 0, bad.slice(0, 3).join(' | '));
+  check('Every variant offered can be chosen without a configuration error (all types)', badChoice.length === 0, badChoice.slice(0, 3).join(' | '));
+  check('Changing the gear unit type always gives a valid configuration', lost.length === 0, lost.slice(0, 3).join(' | '));
+  check('Auxiliary drive: documented for B3 horizontal', pick(base, 'aux', 'maintenance').status === 'documented' && pick(base, 'aux', 'load').status === 'documented');
+  const h3 = mk(unitPatch(DEFAULTS, { type: 'H3' }));
+  check('Auxiliary drive: on request for helical H3', pick(h3, 'aux', 'maintenance').status === 'request');
+  check('Auxiliary drive: not possible with output shaft on both sides (B)', pick(mk({ outputSide: 0 }), 'aux', 'load').status === 'blocked');
+  check('Torque-limiting backstop: on request', pick(base, 'backstop', 'torqueLimiting').status === 'request');
+  check('Backstop: blocked for B2SH 9', pick(mk(unitPatch(DEFAULTS, { type: 'B2' })), 'backstop', 'standard').status === 'blocked');
+  check('Motor bell housing only for H units', pick(base, 'lantern', 'yes').status === 'blocked' && pick(h3, 'lantern', 'yes').status !== 'blocked');
+  check('Changing to a helical unit keeps the auxiliary drive', unitPatch({ ...DEFAULTS, auxDrive: 'maintenance' }, { type: 'H3' }).auxDrive === undefined);
+
+  // --- expert check
+  const has = (r, id, lvl) => r.x.some((e) => e.id === id && (!lvl || e.level === lvl));
+  check('Expert: catalogue example has no error or warning', !base.x.some((e) => e.level === 'error' || e.level === 'warn'), base.x.filter((e) => /error|warn/.test(e.level)).map((e) => e.id).join(' '));
+  const inc = mk({ backstop: false });
+  check('Expert: inclined conveyor without backstop → error with fix', has(inc, 'runback', 'error') && inc.x.find((e) => e.id === 'runback').fix?.patch.backstop === true);
+  check('Expert: the offered fix removes the finding', !has(mk({ backstop: false, ...inc.x.find((e) => e.id === 'runback').fix.patch }), 'runback'));
+  check('Expert: auxiliary drive → speed monitoring and interlock reminder', has(mk({ auxDrive: 'load' }), 'auxSafety', 'info'));
+  check('Expert: maintenance drive on a loaded conveyor → warning', has(mk({ auxDrive: 'maintenance' }), 'auxLoad', 'warn') && !has(mk({ auxDrive: 'load' }), 'auxLoad'));
+  check('Expert: no fan at 40 °C → thermal finding', has(mk({ cooling: 'none', ambient: 45, P2: 74 }), 'thermal') && !has(base, 'thermal', 'warn'));
+  check('Expert: overloaded unit → service factor error', has(mk({ P2: 110, motorP: 132 }), 'service', 'error'));
+  check('Expert: cold start without heater → warning', has(mk({ ambient: -25, vg: 460, oilType: 'mineral' }), 'cold', 'warn'));
+  check('Expert: hollow shaft without support → warning', has(mk({ lss: 'H' }), 'support', 'warn') && !has(mk({ lss: 'H', torqueArm: true }), 'support', 'warn'));
+  check('Expert: slip torque below the load → error', has(mk({ backstopType: 'torqueLimiting', backstopSlip: 0.5 }), 'slip', 'error') && !has(mk({ backstopType: 'torqueLimiting', backstopSlip: 1.2 }), 'slip', 'error'));
+  check('Expert: every finding has EN and DE text and valid fix keys', [base, h3, inc, mk({ auxDrive: 'maintenance', lss: 'H', ambient: -30, cooling: 'coil', application: 'rollerTable' })].every((r) => r.x.every((e) => e.title.en && e.title.de && e.why.en && e.why.de && (!e.fix || (e.fix.en && e.fix.de && Object.keys(e.fix.patch).every((k) => k in DEFAULTS))))));
+  }
 } catch (e) {
   console.error(e);
   fails++;
