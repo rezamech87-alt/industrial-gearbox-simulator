@@ -1,5 +1,5 @@
 import {
-  TYPES, typeFamily, typeStages, isDocumentedCode, sizesFor, catalogueSizes, ratiosFor, t2n, lssData, envelope,
+  TYPES, LSS_DESIGNS, typeFamily, typeStages, isDocumentedCode, sizesFor, catalogueSizes, ratiosFor, t2n, lssData, envelope,
   backstopAvailable, lubricationOptions, AUX_DRIVE, NOMINAL_RATIOS, overview, auxMotox,
 } from '../data/catalog.js';
 import { designGearTrain, rotationSense } from '../sim/geartrain.js';
@@ -16,8 +16,8 @@ export const DEFAULTS = {
   ambient: 25, altitude: 0, cooling: 'fan', coolerKW: 30, lube: 'splash', filter: false, heater: false, contamination: 17,
   seal: 'radial', oilType: 'PAO', vg: 320, oilLevel: 100,
   levelGauge: 'sightGlass', drain: 'magnet', breather: 'std', levelSwitch: true, oilHours: 2000,
-  backstop: true, backstopShaft: null, backstopLiftOff: 350,
-  auxDrive: 'none', auxP: 4, auxN: 1450, auxRatio: 40, auxEta: 0.9, auxConn: 'ISS1', brake: true,
+  backstop: true, backstopType: 'standard', backstopSlip: 1.2, backstopShaft: null, backstopLiftOff: 350,
+  auxDrive: 'none', auxP: 4, auxN: 1450, auxRatio: 40, auxEta: 0.9, auxConn: 'ISS1', brake: false,
   condition: true, faults: {},
 };
 
@@ -53,18 +53,16 @@ export function derive(cfg) {
   if (train.interference.length) msgs.push({ level: 'error', en: `Gear interference detected (${train.interference.length}).`, de: `Zahnradkollision erkannt (${train.interference.length}).` });
 
   const bs = backstopAvailable(cfg.type, cfg.size, cfg.lss);
-  if (cfg.backstop && !bs.ok) msgs.push({ level: cfg.mode === 'catalogue' ? 'error' : 'warn', en: `Backstop: ${bs.why}`, de: `Rücklaufsperre: ${bs.why}` });
+  if (cfg.backstop && !bs.ok) msgs.push({ level: cfg.mode === 'catalogue' && !bs.request ? 'error' : 'warn', en: `Backstop: ${bs.why}`, de: `Rücklaufsperre: ${bs.whyDe}` });
   const lubeOpts = lubricationOptions(cfg.type, cfg.mount);
   const lo = lubeOpts.find((o) => o.key === cfg.lube);
   if (lo && !lo.ok) msgs.push({ level: cfg.mode === 'catalogue' ? 'warn' : 'info', en: `Lubrication "${cfg.lube}": ${lo.note}.`, de: `Schmierung "${cfg.lube}": ${lo.noteDe || lo.note}.` });
   if (cfg.auxDrive !== 'none' && cfg.mode === 'catalogue' && !(AUX_DRIVE.documentedTypes.includes(cfg.type) && cfg.mount === 'H'))
-    msgs.push({ level: 'error', en: 'Auxiliary drive is documented in BA 5010 for B3..H units — not verified for this type.', de: 'Hilfsantrieb ist in BA 5010 für B3..H dokumentiert — für diesen Typ nicht verifiziert.' });
+    msgs.push({ level: 'info', en: `Auxiliary drive on ${cfg.type} units: on request. BA 5010 and MD 20.2 describe it for B3 units in horizontal position; position and size shown here are illustrative.`, de: `Hilfsantrieb an ${cfg.type}-Getrieben: auf Anfrage. BA 5010 und MD 20.2 beschreiben ihn für B3-Getriebe in horizontaler Einbaulage; Lage und Größe sind hier illustrativ.` });
   if (cfg.auxDrive !== 'none' && fam === 'B' && cfg.outputSide === 0) msgs.push({ level: cfg.mode === 'catalogue' ? 'error' : 'warn', en: 'Output shaft on both sides: the free end of the bevel-wheel shaft is taken — no standard auxiliary drive position (MD 20.2 shows designs B and D only).', de: 'Abtriebswelle beidseitig: kein freies Wellenende für den Hilfsantrieb (MD 20.2 zeigt nur Ausführung B und D).' });
   if (cfg.auxDrive !== 'none' && fam === 'H' && cfg.auxConn === 'HSS' && (cfg.cooling === 'fan' || cfg.cooling === 'fanCoil') && cfg.bellHousing) msgs.push({ level: 'warn', en: 'Motor bell housing on the drive end and auxiliary drive on the free HSS end: no free shaft end left for the fan (MD 20.1 10/12) — fan shown on the free end only for reference.', de: 'Motorlaterne auf der Antriebsseite und Hilfsantrieb am freien Antriebswellenende: kein freies Wellenende für den Lüfter (MD 20.1 10/12) — Lüfter nur zur Orientierung am freien Ende dargestellt.' });
   if ((cfg.cooling === 'fan' || cfg.cooling === 'fanCoil') && fam === 'H' && cfg.bellHousing) msgs.push({ level: 'info', en: 'Fan with motor bell housing: the fan is placed on the second HSS extension (designs with extensions at both ends, side 3 or 6 — MD 20.1 10/12).', de: 'Lüfter mit Motorlaterne: Lüfter auf dem zweiten Antriebswellenende (Ausführungen mit beidseitigem Wellenende, Seite 3 oder 6 — MD 20.1 10/12).' });
-  if (cfg.auxDrive !== 'none' && !cfg.backstop) msgs.push({ level: 'warn', en: 'Auxiliary drives on inclined conveyors are normally combined with a backstop.', de: 'Hilfsantriebe an Steigförderern werden normalerweise mit einer Rücklaufsperre kombiniert.' });
   if (cfg.mount === 'V') msgs.push({ level: 'info', en: 'Vertical mounting is shown for reference; the 3-D model and lubrication animation show the horizontal arrangement.', de: 'Vertikale Einbaulage nur als Referenz; 3-D-Modell und Schmieranimation zeigen die horizontale Anordnung.' });
-  if (['H', 'D', 'K'].includes(cfg.lss) && !cfg.torqueArm && !cfg.swingBase) msgs.push({ level: 'warn', en: 'Hollow shaft (shaft-mounted) unit: a torque arm or swing base is needed to support the reaction torque.', de: 'Aufsteckausführung: Drehmomentstütze oder Pendelrahmen zur Abstützung des Reaktionsmoments erforderlich.' });
 
   // rotation: choose the HSS sense so that the LSS turns as configured (viewed on the LSS shaft end face)
   const nSh = train.shafts.length;
@@ -93,6 +91,44 @@ export function derive(cfg) {
     sizes: cfg.mode === 'catalogue' ? catalogueSizes(cfg.type) : sizesFor(cfg.type),
     backstopInfo: bs, lubeOpts, auxMotox: auxM,
   };
+}
+
+const nearestOf = (list, v, dist = (a, b) => Math.abs(a - b)) => (list.includes(v) ? v : list.reduce((a, x) => (dist(x, v) < dist(a, v) ? x : a), list[0]));
+
+/**
+ * Patch that changes type and/or size and keeps the rest of the configuration valid: nearest available size and ratio,
+ * a documented shaft design, no motor lantern on B units, no backstop where the catalogue excludes it.
+ */
+export function unitPatch(cfg, { type = cfg.type, size = cfg.size, iN = cfg.iN } = {}) {
+  const cat = cfg.mode === 'catalogue';
+  const patch = { type, size: nearestOf(cat ? catalogueSizes(type) : sizesFor(type), size) };
+  const ratios = ratiosFor(type, patch.size);
+  patch.iN = nearestOf(ratios, iN, (a, b) => Math.abs(Math.log(a / b)));
+  patch.lss = isDocumentedCode(type, cfg.lss, cfg.mount) ? cfg.lss : Object.keys(LSS_DESIGNS).find((k) => isDocumentedCode(type, k, cfg.mount));
+  if (!patch.lss) { patch.lss = 'S'; patch.mount = 'H'; }
+  if (typeFamily(type) === 'B') {
+    patch.bellHousing = false;
+    if (cfg.auxDrive !== 'none' && cfg.outputSide === 0) patch.outputSide = -1;
+  }
+  if (type === 'H1' && cfg.auxDrive !== 'none') patch.auxConn = 'HSS'; // single stage: no intermediate shaft
+  const bs = backstopAvailable(type, patch.size, patch.lss);
+  if (cfg.backstop && !bs.ok && !bs.request) patch.backstop = false;
+  patch.backstopShaft = null; // back to the standard position of the new unit
+  return patch;
+}
+
+/** IEC 60072 / 60034 preferred rated powers (kW) */
+const IEC_KW = [0.37, 0.55, 0.75, 1.1, 1.5, 2.2, 3, 4, 5.5, 7.5, 11, 15, 18.5, 22, 30, 37, 45, 55, 75, 90, 110, 132, 160, 200, 250, 315, 355, 400, 450, 500, 560, 630, 710, 800, 900, 1000, 1120, 1250, 1400, 1600, 1800, 2000, 2240, 2500, 2800, 3150, 3550, 4000, 4500, 5000, 5600, 6300, 7100, 8000];
+
+/** Load and motor that suit the chosen unit: P2 = P2N / f1, next IEC motor above it, n2 from the ratio. */
+export function matchDrive(cfg, f1 = 1.4) {
+  const T2N = t2n(cfg.type, cfg.size, cfg.iN)?.kNm ?? overview(cfg.type, cfg.size)?.T2N;
+  if (!T2N) return {};
+  const n2 = cfg.motorN / cfg.iN;
+  const P2 = (T2N * 1000 * n2) / 9550 / f1;
+  const motorP = IEC_KW.find((p) => p >= P2 / 0.95) ?? Math.ceil(P2 / 0.95);
+  const r = (v) => Number(v.toPrecision(3));
+  return { P2: r(P2), n2Rated: r(n2), motorP };
 }
 
 export function ratiosForMode(cfg) {

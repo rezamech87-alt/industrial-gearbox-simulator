@@ -210,12 +210,26 @@ export const BACKSTOP_RULES = {
   ],
 };
 export function backstopAvailable(type, size, lss) {
-  if (size > BACKSTOP_RULES.maxSize) return { ok: false, why: 'size > 22: on request (not listed in MD 20.1 10/23)' };
-  if (type === 'H1') return { ok: false, why: 'H1: backstop not shown in MD 20.1 10/23 drawings — not verified' };
+  if (size > BACKSTOP_RULES.maxSize) return { ok: false, request: true, why: 'size > 22: on request (not listed in MD 20.1 10/23)', whyDe: 'Größe > 22: auf Anfrage (in MD 20.1 10/23 nicht aufgeführt)' };
+  if (type === 'H1') return { ok: false, request: true, why: 'H1: not shown in the MD 20.1 10/23 drawings — on request', whyDe: 'H1: in den Zeichnungen MD 20.1 10/23 nicht gezeigt — auf Anfrage' };
   const hit = BACKSTOP_RULES.notPossible.find((r) => r.type === type && r.lss === lss && size >= r.sizes[0] && size <= r.sizes[1]);
-  if (hit) return { ok: false, why: `MD 20.1 10/24: backstop not possible for ${type}${lss}H sizes ${hit.sizes[0]}–${hit.sizes[1]} (some versions)` };
-  return { ok: true, why: 'MD 20.1 10/23: backstop attached at the highest possible speed position' };
+  if (hit) return { ok: false, why: `MD 20.1 10/24: backstop not possible for ${type}${lss}H sizes ${hit.sizes[0]}–${hit.sizes[1]} (some versions)`, whyDe: `MD 20.1 10/24: Rücklaufsperre bei ${type}${lss}H Größe ${hit.sizes[0]}–${hit.sizes[1]} nicht möglich (einige Ausführungen)` };
+  return { ok: true, why: 'MD 20.1 10/23: backstop attached at the highest possible speed position', whyDe: 'MD 20.1 10/23: Rücklaufsperre an möglichst schnelllaufender Position' };
 }
+
+/**
+ * Torque-limiting backstop (special version): facts from the FLENDER operating instructions for belt-conveyor gear units,
+ * series B3.A, §3.8. No slip torque values are printed there — the slip setting in the simulator is illustrative.
+ */
+export const TORQUE_LIMITING_BACKSTOP = {
+  source: 'FLENDER operating instructions B3.A §3.8; BA 5010 Table 8-1',
+  facts: [
+    { en: 'Combination of a backstop with centrifugally operated sprags and a friction brake; springs set the sliding torque.', de: 'Kombination aus Rücklaufsperre mit fliehkraftabhebenden Klemmkörpern und Reibungsbremse; Federn stellen das Rutschmoment ein.' },
+    { en: 'Slipping protects the gear unit and the sprags against inadmissibly high loads when the drive turns backwards.', de: 'Das Durchrutschen schützt Getriebe und Klemmkörper vor unzulässig hoher Belastung beim Rückdrehen.' },
+    { en: 'On twin drives the reverse load is shared equally between both gear units.', de: 'Bei Doppelantrieben verteilt sich die Rücklast gleichmäßig auf beide Getriebe.' },
+    { en: 'Check the friction linings every 12 months.', de: 'Reibbeläge alle 12 Monate prüfen.' },
+  ],
+};
 
 /** Lubrication options in the catalogue [MD20.1 3/3, 2/6, 10/8–10/9, 10/17] */
 export function lubricationOptions(type, mount) {

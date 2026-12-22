@@ -75,6 +75,12 @@ export class DriveSim {
     this.thermalCal = null;
   }
 
+  /** Torque-limiting backstop: slip torque at the backstop shaft, set as a multiple of the rated load torque (illustrative) */
+  get TbsSlip() {
+    const c = this.cfg;
+    return c.backstopType === 'torqueLimiting' ? (c.backstopSlip ?? 1.2) * c.loadTorqueRated / this.iBsToLss : Infinity;
+  }
+
   reset() {
     this.rand = lcg(12345); // reseed: identical runs after every reset (deterministic video export)
     this.startT = undefined; this.auxStartT = null; this.auxSlowSince = null;
@@ -89,6 +95,8 @@ export class DriveSim {
     this.nAuxMotor = 0;
     this.fRef = 0; // VFD output frequency
     this.backstop = 'free';
+    this.bsLocked = false;
+    this.brake = this.cfg?.brake ? 'closed · holding' : 'n/a'; // spring-applied: closed without power
     this.clutch = 'open';
     this.Tbs = 0;
     this.TbsPeak = 0;
@@ -485,6 +493,21 @@ export class DriveSim {
     if (Math.abs(this.nHss) < 0.5 && Math.abs(Tc + TauxHss - Tgrav) < TstaticHss && !(this.motorOn && Math.abs(Tm) > 0) && !(this.auxOn && TauxHss > 0)) {
       w = 0;
     }
+    // holding brake on the main drive side: spring-applied, released while a motor is energised (BA 5010 §3.18.3: it must
+    // be open for the auxiliary drive); closes near standstill. Brake torque 2·T_N is illustrative.
+    this.brake = 'n/a';
+    if (c.brake) {
+      this.brake = 'open';
+      if (!this.motorOn && !this.auxOn && Math.abs(this.nHss) < 0.05 * c.motorN) {
+        const Tb = 2 * TN;
+        const w0 = rpmToRad(this.nHss);
+        const dir = Math.abs(this.nHss) > 0.01 ? Math.sign(this.nHss) : Math.sign(Tnet);
+        const rest = Tnet - dir * Tb;
+        const wb = w0 + (rest / Jeq) * dt;
+        if (Math.abs(this.nHss) <= 0.01 ? Math.abs(Tnet) <= Tb : Math.sign(wb) !== dir) { w = 0; Tnet = 0; a = 0; this.brake = 'closed · holding'; }
+        else { w = wb; Tnet = rest; a = rest / Jeq; this.brake = 'closed · braking'; }
+      }
+    }
     // backstop: blocks rotation opposite to the permitted direction (at its shaft)
     this.backstop = 'n/a';
     if (c.backstop) {
@@ -499,10 +522,19 @@ export class DriveSim {
         const impact = wasLocked ? 0 : (Math.abs(rpmToRad(this.nHss)) * Jeq) / 0.015;
         w = 0;
         this.Tbs = Math.abs(Tnet / this.kBs); // static holding torque at the backstop shaft
-        this.TbsPeak = Math.max(this.TbsPeak, this.Tbs + impact / Math.abs(this.kBs));
+        const slips = this.Tbs > this.TbsSlip || (this.TbsSlip < Infinity && this.nHss < -0.01);
+        this.TbsPeak = Math.max(this.TbsPeak, Math.min(this.TbsSlip, this.Tbs + impact / Math.abs(this.kBs)));
         this.backstop = 'LOCKED · holding reverse load';
-        if (!wasLocked && (Math.abs(this.TloadLss) > 1)) this.log(`Backstop engaged: holding ${(this.Tbs / 1000).toFixed(2)} kNm at ${this.train.shafts[this.bsShaft].label} (≙ ${(Math.abs(this.TloadLss) / 1000).toFixed(1)} kNm at the LSS)`);
+        if (!wasLocked && !slips && (Math.abs(this.TloadLss) > 1)) this.log(`Backstop engaged: holding ${(this.Tbs / 1000).toFixed(2)} kNm at ${this.train.shafts[this.bsShaft].label} (≙ ${(Math.abs(this.TloadLss) / 1000).toFixed(1)} kNm at the LSS)`);
         this.bsLocked = true;
+        if (slips) { // friction pack slips: the sprags stay wedged, the reverse motion is braked with the slip torque
+          this.bsLocked = false;
+          this.Tbs = this.TbsSlip;
+          w = rpmToRad(this.nHss) + ((Tnet + this.TbsSlip * Math.abs(this.kBs)) / Jeq) * dt;
+          if (w > 0) w = 0;
+          this.backstop = 'SLIPPING · torque limited';
+          if (w < 0 && !this.alarms.has('slip')) { this.alarms.add('slip'); this.log(`Torque-limiting backstop slips at ${(this.TbsSlip / 1000).toFixed(2)} kNm: the load is lowered under braking instead of overloading the gear unit`, 'warn'); }
+        } else this.alarms.delete('slip');
         if (c.faults?.backstop) { // failed backstop slips: reverse rotation continues, partially braked
           w = rpmToRad(this.nHss) + a * dt * 0.6;
           this.backstop = 'SLIPPING (backstop fault)';
@@ -527,7 +559,8 @@ export class DriveSim {
     if (!c.backstop && this.nHss * Math.sign(this.dir || 1) < -0.5 && (this.cfg.application === 'conveyor' || this.cfg.application === 'elevator') && c.loaded) {
       if (!this.alarms.has('runback')) { this.alarms.add('runback'); this.log('RUNBACK: without a backstop the loaded conveyor drives the gear unit and motor in reverse — material falls back to the loading point (MD 20.1 10/23).', 'error'); }
       this.runback += Math.abs(nLss) / 60 * dt;
-    } else if (this.nHss >= 0) this.alarms.delete('runback');
+    } else if (c.backstop && this.nHss < -0.5 && c.loaded) this.runback += Math.abs(nLss) / 60 * dt; // slipping or failed backstop
+    else if (this.nHss >= 0) this.alarms.delete('runback');
 
     // ---- torques, power, efficiency
     const nL = this.nHss * kL;
@@ -663,7 +696,7 @@ export class DriveSim {
       Pin: this.Pin, Pout: this.Pout, Ploss: this.Ploss, eta: this.eta,
       oilT: this.oilT, bearingT: this.bearingT, housingT: this.housingT,
       oilP: this.oilPressure, oilFlow: this.oilFlow, filterDp: this.filterDp, viscosity: this.viscosity,
-      backstop: c.backstop ? this.backstop : 'not fitted', Tbs: this.Tbs, TbsPeak: this.TbsPeak,
+      backstop: c.backstop ? this.backstop : 'not fitted', Tbs: this.Tbs, TbsPeak: this.TbsPeak, TbsSlip: this.TbsSlip, brake: this.brake,
       clutch: c.auxDrive !== 'none' ? this.clutch : 'n/a', nAuxMotor: this.nAuxMotor, nAuxOut: this.nAuxOut(),
       state: this.state, fault: this.fault, hours: this.hours, runback: this.runback, thermal: this.thermal,
       fRef: this.fRef,
