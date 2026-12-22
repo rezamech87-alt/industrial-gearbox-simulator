@@ -16,11 +16,11 @@ export class AirViz {
     this.group.name = 'coolingAir';
     this.group.visible = false;
     this.pos = new Float32Array(N * 6);
-    this.col = new Float32Array(N * 6);
+    this.col = new Float32Array(N * 8); // RGBA: fades by opacity so that the streaks read on a light background
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
-    this.mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    this.mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false });
     this.lines = new THREE.LineSegments(g, this.mat);
     this.lines.frustumCulled = false;
     this.lines.renderOrder = 5;
@@ -120,12 +120,10 @@ export class AirViz {
       const j = i * 6;
       this.pos[j] = B.x; this.pos[j + 1] = B.y; this.pos[j + 2] = B.z;
       this.pos[j + 3] = A.x; this.pos[j + 4] = A.y; this.pos[j + 5] = A.z;
-      // fade in at the start, out at the end; cool white-blue, dimmer while blocked
+      // fade in at the start, out at the end; cool blue, fainter while blocked
       const t = p.s / p.len;
       const fade = i < nVis ? Math.min(1, t * 6, (1 - t) * 4) * this.level : 0;
-      const c0 = 0.25 * fade, c1 = 0.42 * fade, c2 = 0.55 * fade;
-      this.col[j] = c0 * 0.3; this.col[j + 1] = c1 * 0.3; this.col[j + 2] = c2 * 0.3;
-      this.col[j + 3] = c0; this.col[j + 4] = c1; this.col[j + 5] = c2;
+      this.col.set([0.1, 0.42, 0.62, 0.12 * fade, 0.1, 0.42, 0.62, 0.7 * fade], i * 8);
     }
     this.lines.geometry.attributes.position.needsUpdate = true;
     this.lines.geometry.attributes.color.needsUpdate = true;

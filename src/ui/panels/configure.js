@@ -1,6 +1,7 @@
-import { h, tr, trObj, fmt, select, slider, toggle, section, kv, note, TAGS, number } from '../dom.js';
-import { TYPES, typeFamily, LSS_DESIGNS, isDocumentedCode, ratiosFor, catalogueSizes, sizesFor, thermalCapacity, SEALS, AUX_DRIVE, backstopAvailable, auxMotox } from '../../data/catalog.js';
-import { ratiosForMode } from '../../app/config.js';
+import { h, tr, trObj, fmt, select, slider, toggle, section, kv, note, TAGS, number, seg } from '../dom.js';
+import { TYPES, thermalCapacity, AUX_DRIVE } from '../../data/catalog.js';
+import { ratiosForMode, unitPatch } from '../../app/config.js';
+import { optionCards, expertPanel } from '../optionCards.js';
 import { APPLICATIONS } from '../../sim/physics.js';
 
 export const APP_LABEL = {
@@ -13,49 +14,29 @@ export const COOL_LABEL = {
 };
 export const LUBE_LABEL = { splash: ['Splash / dip lubrication', 'Tauchschmierung'], shaftPump: ['Flange-mounted shaft pump', 'Flanschpumpe (wellengetrieben)'], motorPump: ['Forced lubrication, motor pump', 'Druckumlauf mit Motorpumpe'], external: ['External oil supply system', 'Externe Ölversorgung'] };
 
-export function configurePanel(app) {
+export function configurePanel(app, ui) {
   const root = h('div', { class: 'pnl' });
   const set = (p) => app.set(p);
 
-  function changeType(type) {
-    const c = app.cfg;
-    const sizes = c.mode === 'catalogue' ? catalogueSizes(type) : sizesFor(type);
-    const size = sizes.includes(c.size) ? c.size : sizes.reduce((a, s) => (Math.abs(s - c.size) < Math.abs(a - c.size) ? s : a), sizes[0]);
-    const rs = ratiosFor(type, size);
-    const iN = rs.includes(c.iN) ? c.iN : rs.reduce((a, r) => (Math.abs(Math.log(r / c.iN)) < Math.abs(Math.log(a / c.iN)) ? r : a), rs[0]);
-    let lss = c.lss;
-    if (!isDocumentedCode(type, lss, c.mount)) lss = Object.keys(LSS_DESIGNS).find((k) => isDocumentedCode(type, k, c.mount)) || 'S';
-    const patch = { type, size, iN, lss };
-    if (typeFamily(type) === 'H') { patch.bellHousing = c.bellHousing; if (c.auxDrive !== 'none' && c.mode === 'catalogue') patch.auxDrive = 'none'; }
-    else patch.bellHousing = false;
-    if (type === 'H1' && c.backstop && c.mode === 'catalogue') patch.backstop = false;
-    set(patch);
-  }
-  function changeSize(size) {
-    const c = app.cfg;
-    const rs = ratiosFor(c.type, size);
-    const iN = c.mode !== 'catalogue' || rs.includes(c.iN) ? c.iN : rs.reduce((a, r) => (Math.abs(Math.log(r / c.iN)) < Math.abs(Math.log(a / c.iN)) ? r : a), rs[0]);
-    set({ size, iN });
-  }
+  const changeUnit = (p) => set(unitPatch(app.cfg, p));
 
   function render() {
     const c = app.cfg, d = app.d;
     const fam = d.fam;
     const isCat = c.mode === 'catalogue';
     root.innerHTML = '';
-    // ---- validation
-    const msgs = d.msgs.map((m) => note(trObj(m), m.level === 'error' ? 'error' : m.level === 'warn' ? 'warn' : 'info'));
-    if (!d.msgs.some((m) => m.level === 'error') && isCat) msgs.unshift(note(tr(`${d.designation}: combination documented in catalogue MD 20.1.`, `${d.designation}: Kombination im Katalog MD 20.1 dokumentiert.`), 'ok'));
-
     // ---- gear unit
-    const lssOpts = Object.entries(LSS_DESIGNS).map(([k, v]) => [k, `${k} — ${trObj(v)}`, isCat && !isDocumentedCode(c.type, k, c.mount)]);
-    const unitSec = section(tr('Gear unit', 'Getriebe'), [
-      select(tr('Type (family + stages)', 'Typ (Bauart + Stufen)'), c.type, TYPES.map((t) => [t, `${t} — ${t[0] === 'H' ? tr('helical', 'Stirnrad') : tr('bevel-helical', 'Kegelstirnrad')}, ${t[1]} ${tr('stages', 'Stufen')}`]), changeType),
-      select(tr('Size', 'Größe'), c.size, d.sizes.map((s) => [s, String(s)]), changeSize, { hint: isCat ? tr('sizes with catalogue dimension data', 'Größen mit Katalog-Maßdaten') : tr('all sizes; envelope scaled where not printed', 'alle Größen; Hüllmaße skaliert, wo nicht gedruckt') }),
-      select(tr('Nominal ratio iN', 'Nennübersetzung iN'), c.iN, ratiosForMode(c).map((r) => [r, String(r)]), (v) => set({ iN: v }), { hint: tr(`model ratio i = ${d.train.iActual.toFixed(3)} (Δ ${((d.train.iActual / c.iN - 1) * 100).toFixed(1)} %)`, `Modell i = ${d.train.iActual.toFixed(3)} (Δ ${((d.train.iActual / c.iN - 1) * 100).toFixed(1)} %)`) }),
-      select(tr('Output shaft (LSS) design', 'Abtriebswelle (LSS)'), c.lss, lssOpts, (v) => set({ lss: v })),
-      select(tr('Mounting position', 'Einbaulage'), c.mount, [['H', tr('H — horizontal', 'H — horizontal')], ['V', tr('V — vertical', 'V — vertikal')]], (v) => set({ mount: v })),
-    ], { tag: isCat ? TAGS.cat() : TAGS.illus() });
+    const errs = d.msgs.filter((m) => m.level === 'error');
+    const unitSec = section(tr(`Gear unit ${d.designation}, iN ${c.iN}`, `Getriebe ${d.designation}, iN ${c.iN}`), [
+      seg([['catalogue', tr('Catalogue mode', 'Katalogmodus'), tr('Only combinations verified in the official catalogue MD 20.1', 'Nur im Katalog MD 20.1 verifizierte Kombinationen')], ['generic', tr('Generic mode', 'Generischer Modus'), tr('Free exploration; results are labelled illustrative', 'Freie Exploration; Ergebnisse sind als illustrativ gekennzeichnet')]], c.mode, (mode) => set({ mode }), { cls: 'seg-mode' }),
+      errs.map((m) => note(trObj(m), 'error')),
+      h('div', { class: 'grid2' },
+        select(tr('Type', 'Typ'), c.type, TYPES.map((t) => [t, `${t} ${t[0] === 'H' ? tr('helical', 'Stirnrad') : tr('bevel-helical', 'Kegelstirnrad')}`]), (type) => changeUnit({ type })),
+        select(tr('Size', 'Größe'), c.size, d.sizes.map((s) => [s, String(s)]), (size) => changeUnit({ size })),
+        select(tr('Nominal ratio iN', 'Nennübersetzung iN'), c.iN, ratiosForMode(c).map((r) => [r, String(r)]), (v) => set({ iN: v })),
+        select(tr('Mounting position', 'Einbaulage'), c.mount, [['H', tr('H, horizontal', 'H, horizontal')], ['V', tr('V, vertical', 'V, vertikal')]], (v) => set({ mount: v }))),
+      h('p', { class: 'muted small' }, tr(`Model ratio i = ${d.train.iActual.toFixed(3)} (Δ ${((d.train.iActual / c.iN - 1) * 100).toFixed(1)} %).`, `Modell i = ${d.train.iActual.toFixed(3)} (Δ ${((d.train.iActual / c.iN - 1) * 100).toFixed(1)} %).`)),
+    ], { tag: isCat ? TAGS.cat() : TAGS.illus(), id: 'unit', open: errs.length > 0 });
 
     // ---- shafts & rotation
     const hollow = ['H', 'D', 'K'].includes(c.lss);
@@ -68,7 +49,7 @@ export function configurePanel(app) {
         : [[-1, tr('Rear (−Z)', 'Hinten (−Z)')], [1, tr('Front (+Z)', 'Vorne (+Z)')], [0, tr('Both sides (double extension)', 'Beidseitig (doppelter Wellenzapfen)')]], (v) => set({ outputSide: v }), { disabled: hollow }),
       select(tr('LSS sense of rotation (viewed on shaft end)', 'LSS-Drehrichtung (auf Wellenende gesehen)'), c.lssRotation, [['CW', tr('Clockwise (CW)', 'Rechtslauf (CW)')], ['CCW', tr('Counter-clockwise (CCW)', 'Linkslauf (CCW)')]], (v) => set({ lssRotation: v }),
         { hint: tr('Backstop free direction follows this conveying direction', 'Freilaufrichtung der Rücklaufsperre folgt dieser Förderrichtung') }),
-    ]);
+    ], { open: false, id: 'shafts' });
 
     // ---- geometry (advanced)
     const geoSec = section(tr('Gear geometry (model)', 'Verzahnungsgeometrie (Modell)'), [
@@ -77,7 +58,7 @@ export function configurePanel(app) {
       slider(tr('Normal pressure angle αn', 'Normaleingriffswinkel αn'), c.alphaN, 17.5, 25, 2.5, (v) => set({ alphaN: v }), { unit: '°', d: 1 }),
       fam === 'B' ? slider(tr('Bevel mean spiral angle βm', 'Kegelrad-Spiralwinkel βm'), c.spiral, 0, 40, 5, (v) => set({ spiral: v }), { unit: '°' }) : null,
       slider(tr('Backlash (visual)', 'Flankenspiel (visuell)'), c.backlash, 0, 0.6, 0.05, (v) => set({ backlash: v }), { unit: '·m', d: 2 }),
-    ], { open: false, level: 'advanced', tag: TAGS.illus() });
+    ], { open: false, level: 'advanced', tag: TAGS.illus(), id: 'geo' });
 
     // ---- input / motor
     const motorSec = section(tr('Motor & input', 'Motor & Antrieb'), [
@@ -85,43 +66,26 @@ export function configurePanel(app) {
       number(tr('Motor rated speed', 'Motor-Nenndrehzahl'), c.motorN, (v) => set({ motorN: Math.max(300, Math.min(3600, v)) }), { unit: tr('rpm', '1/min'), step: 5 }),
       select(tr('Supply frequency', 'Netzfrequenz'), c.supplyHz, [[50, '50 Hz'], [60, '60 Hz']], (v) => set({ supplyHz: v, motorN: v === 60 ? Math.round(c.motorN * 1.2) : Math.round(c.motorN / 1.2), vfdHz: v })),
       select(tr('Starting method', 'Anlaufart'), c.startMode, [['DOL', tr('Direct-on-line (DOL)', 'Direktanlauf (DOL)')], ['VFD', tr('Frequency converter (VFD)', 'Frequenzumrichter (FU)')], ['FLUDEX', tr('Fluid coupling (FLUDEX-type)', 'Strömungskupplung (Bauart FLUDEX)')]], (v) => set({ startMode: v, coupling: v === 'FLUDEX' ? 'FLUDEX' : c.coupling === 'FLUDEX' ? 'NEUPEX' : c.coupling })),
-      select(tr('Coupling (visual reference)', 'Kupplung (visuelle Referenz)'), c.coupling, [['NEUPEX', tr('Flexible cam coupling (N-EUPEX type)', 'Klauenkupplung (Bauart N-EUPEX)')], ['RUPEX', tr('Pin & bush coupling (RUPEX type)', 'Bolzenkupplung (Bauart RUPEX)')], ['ZAPEX', tr('Gear coupling (ZAPEX type)', 'Zahnkupplung (Bauart ZAPEX)')], ['FLUDEX', tr('Fluid coupling (FLUDEX type)', 'Strömungskupplung (Bauart FLUDEX)')]], (v) => set({ coupling: v, startMode: v === 'FLUDEX' ? 'FLUDEX' : c.startMode === 'FLUDEX' ? 'DOL' : c.startMode }), { disabled: c.bellHousing && false }),
-      fam === 'H' ? toggle(tr('Motor bell housing (lantern)', 'Motorlaterne'), c.bellHousing, (v) => set({ bellHousing: v }), { hint: tr('MD 20.1 lists motor lanterns for H units', 'MD 20.1 führt Motorlaternen für H-Getriebe') }) : null,
+      select(tr('Coupling (visual reference)', 'Kupplung (visuelle Referenz)'), c.coupling, [['NEUPEX', tr('Flexible cam coupling (N-EUPEX type)', 'Klauenkupplung (Bauart N-EUPEX)')], ['RUPEX', tr('Pin & bush coupling (RUPEX type)', 'Bolzenkupplung (Bauart RUPEX)')], ['ZAPEX', tr('Gear coupling (ZAPEX type)', 'Zahnkupplung (Bauart ZAPEX)')], ['FLUDEX', tr('Fluid coupling (FLUDEX type)', 'Strömungskupplung (Bauart FLUDEX)')]], (v) => set({ coupling: v, startMode: v === 'FLUDEX' ? 'FLUDEX' : c.startMode === 'FLUDEX' ? 'DOL' : c.startMode }), {}),
       toggle(tr('Show motor & coupling', 'Motor & Kupplung anzeigen'), c.showMotor, (v) => set({ showMotor: v })),
-    ], { tag: TAGS.illus() });
+    ], { open: false, tag: TAGS.illus(), id: 'motor' });
 
-    // ---- mounting
-    const mountSec = section(tr('Mounting & support', 'Befestigung & Abstützung'), [
-      toggle(tr('Base frame (gear unit + motor)', 'Grundrahmen (Getriebe + Motor)'), c.baseFrame, (v) => set({ baseFrame: v, swingBase: v ? false : c.swingBase })),
-      toggle(tr('Swing base', 'Pendelrahmen'), c.swingBase, (v) => set({ swingBase: v, baseFrame: v ? false : c.baseFrame }), { hint: tr('for shaft-mounted units', 'für Aufsteckgetriebe') }),
-      toggle(tr('Torque arm', 'Drehmomentstütze'), c.torqueArm, (v) => set({ torqueArm: v }), { hint: hollow ? tr('recommended for hollow shaft units', 'empfohlen für Hohlwellengetriebe') : '' }),
-    ]);
-
-    // ---- accessories
-    const bsInfo = backstopAvailable(c.type, c.size, c.lss);
-    const accSec = section(tr('Backstop & auxiliary drive', 'Rücklaufsperre & Hilfsantrieb'), [
-      toggle(tr('Backstop', 'Rücklaufsperre'), c.backstop, (v) => set({ backstop: v }), { hint: bsInfo.ok ? tr('available per MD 20.1 10/23', 'lt. MD 20.1 10/23 verfügbar') : bsInfo.why }),
-      c.backstop ? select(tr('Backstop position (shaft)', 'Position (Welle)'), d.sim.backstopShaft, d.train.shafts.slice(0, -1).map((s, i) => [i, `${s.label}${i === (fam === 'B' ? 1 : 0) ? tr(' (default)', ' (Standard)') : ''}`]), (v) => set({ backstopShaft: v }), { level: 'advanced', hint: tr('MD 20.1: attached at the highest possible speed position', 'MD 20.1: an möglichst schnelllaufender Position') }) : null,
-      c.backstop ? slider(tr('Sprag lift-off speed (model)', 'Abhebedrehzahl (Modell)'), c.backstopLiftOff, 100, 900, 10, (v) => set({ backstopLiftOff: v }), { unit: tr('rpm', '1/min'), level: 'advanced' }) : null,
-      select(tr('Auxiliary drive', 'Hilfsantrieb'), c.auxDrive, [['none', tr('None', 'Keiner')], ['maintenance', tr('Maintenance drive (no-load)', 'Wartungsantrieb (leer)')], ['load', tr('Load drive (loaded conveyor)', 'Lastantrieb (beladen)')]], (v) => { const m = auxMotox(c.size, v); set({ auxDrive: v, auxP: m ? m.P : v === 'load' ? Math.max(c.auxP, Math.round(c.motorP * 0.12)) : c.auxP }); }, { hint: tr('BA 5010 §5.16 · MD 20.2', 'BA 5010 §5.16 · MD 20.2') }),
-      c.auxDrive !== 'none' && d.auxMotox && c.mode === 'catalogue'
-        ? note(tr(`MD 20.2: MOTOX bevel-helical geared motor ${d.auxMotox.type}, ${d.auxMotox.P} kW (for size ${c.size})`, `MD 20.2: MOTOX-Kegelstirnradgetriebemotor ${d.auxMotox.type}, ${d.auxMotox.P} kW (für Größe ${c.size})`), 'info')
-        : c.auxDrive !== 'none' ? number(tr('Auxiliary motor power', 'Hilfsmotorleistung'), c.auxP, (v) => set({ auxP: Math.max(0.37, v) }), { unit: 'kW', step: 0.25 }) : null,
-      c.auxDrive !== 'none' ? number(tr('Auxiliary gear ratio', 'Hilfsgetriebe-Übersetzung'), c.auxRatio, (v) => set({ auxRatio: Math.max(5, v) }), { step: 1, level: 'intermediate' }) : null,
-      c.auxDrive !== 'none' ? select(tr('Connection shaft', 'Anschlusswelle'), c.auxConn, [['ISS1', 'ISS1'], ['HSS', 'HSS']], (v) => set({ auxConn: v }), { level: 'advanced', hint: tr('position per order drawing (BA 5010)', 'Position lt. Maßbild (BA 5010)') }) : null,
-      c.auxDrive !== 'none' ? toggle(tr('Brake on main drive side', 'Bremse auf Hauptantriebsseite'), c.brake, (v) => set({ brake: v })) : null,
-      c.auxDrive !== 'none' ? note(AUX_DRIVE.facts[4], 'info') : null,
-    ], { tag: TAGS.cat() });
-
-    // ---- lube & cooling
-    const lubeOpts = d.lubeOpts.map((o) => [o.key, `${tr(...LUBE_LABEL[o.key])}${o.ok ? '' : ` — ${tr('on request', 'auf Anfrage')}`}`, isCat && !o.ok && o.key !== 'splash' && o.key !== c.lube ? false : false]);
-    const coolSec = section(tr('Lubrication, cooling & seals', 'Schmierung, Kühlung & Dichtungen'), [
-      select(tr('Cooling', 'Kühlung'), c.cooling, Object.entries(COOL_LABEL).map(([k, v]) => [k, tr(...v)]), (v) => set({ cooling: v, lube: (v === 'oilAir' || v === 'oilWater') && c.lube === 'splash' ? 'motorPump' : c.lube })),
-      select(tr('Lubrication', 'Schmierung'), c.lube, lubeOpts, (v) => set({ lube: v })),
-      select(tr('Shaft seals', 'Wellendichtungen'), c.seal, [['radial', tr('Radial shaft seals (FKM)', 'Radialwellendichtringe (FKM)')], ['taconite', tr('Taconite (dust-proof)', 'Taconite (staubdicht)')], ['labyrinth', tr('Labyrinth (non-contact)', 'Labyrinth (berührungslos)')]], (v) => set({ seal: v }), { hint: SEALS[c.seal]?.slice(0, 90) + '…' }),
-      toggle(tr('Oil heater', 'Ölheizung'), c.heater, (v) => set({ heater: v })),
-      toggle(tr('Condition-monitoring sensors', 'Sensoren Zustandsüberwachung'), c.condition, (v) => set({ condition: v })),
-    ]);
+    // ---- detailed settings inside the option cards
+    const extras = {
+      backstop: c.backstop ? [
+        c.backstopType === 'torqueLimiting' ? slider(tr('Slip torque (× rated load torque, illustrative)', 'Rutschmoment (× Nennlastmoment, illustrativ)'), c.backstopSlip, 0.6, 2, 0.05, (v) => set({ backstopSlip: v }), { d: 2 }) : null,
+        select(tr('Position (shaft)', 'Position (Welle)'), d.sim.backstopShaft, d.train.shafts.slice(0, -1).map((s, i) => [i, `${s.label}${i === (fam === 'B' ? 1 : 0) ? tr(' (default)', ' (Standard)') : ''}`]), (v) => set({ backstopShaft: v }), { level: 'intermediate', hint: tr('MD 20.1: attached at the highest possible speed position', 'MD 20.1: an möglichst schnelllaufender Position') }),
+        slider(tr('Sprag lift-off speed (model)', 'Abhebedrehzahl (Modell)'), c.backstopLiftOff, 100, 900, 10, (v) => set({ backstopLiftOff: v }), { unit: tr('rpm', '1/min'), level: 'advanced' }),
+      ] : null,
+      aux: c.auxDrive !== 'none' ? [
+        d.auxMotox && c.mode === 'catalogue'
+          ? note(tr(`MD 20.2: MOTOX bevel-helical geared motor ${d.auxMotox.type}, ${d.auxMotox.P} kW (for size ${c.size})`, `MD 20.2: MOTOX-Kegelstirnradgetriebemotor ${d.auxMotox.type}, ${d.auxMotox.P} kW (für Größe ${c.size})`), 'info')
+          : number(tr('Auxiliary motor power', 'Hilfsmotorleistung'), c.auxP, (v) => set({ auxP: Math.max(0.37, v) }), { unit: 'kW', step: 0.25 }),
+        number(tr('Auxiliary gear ratio', 'Hilfsgetriebe-Übersetzung'), c.auxRatio, (v) => set({ auxRatio: Math.max(5, v) }), { step: 1, level: 'intermediate' }),
+        select(tr('Connection shaft', 'Anschlusswelle'), c.auxConn, [['ISS1', 'ISS1', c.type === 'H1'], ['HSS', 'HSS']], (v) => set({ auxConn: v }), { level: 'advanced', hint: tr('position per order drawing (BA 5010)', 'Position lt. Maßbild (BA 5010)') }),
+        note(trObj(AUX_DRIVE.facts[4]), 'info'),
+      ] : null,
+    };
 
     // ---- application
     const appSec = section(tr('Driven machine', 'Arbeitsmaschine'), [
@@ -129,7 +93,7 @@ export function configurePanel(app) {
       number(tr('Absorbed power P2 (rated)', 'Leistungsbedarf P2 (Nenn)'), c.P2, (v) => set({ P2: Math.max(0.5, v) }), { unit: 'kW', step: 0.5 }),
       number(tr('Rated output speed n2', 'Nennabtriebsdrehzahl n2'), c.n2Rated, (v) => set({ n2Rated: Math.max(0.5, v) }), { unit: tr('rpm', '1/min'), step: 0.1 }),
       toggle(tr('Show driven machine', 'Arbeitsmaschine anzeigen'), c.showMachine, (v) => set({ showMachine: v })),
-    ]);
+    ], { open: false, id: 'machine' });
 
     // ---- catalogue data
     const n1t = Math.max(1000, Math.min(1800, c.motorN));
@@ -151,10 +115,12 @@ export function configurePanel(app) {
         pgRow('PGD15', tr('PGD (fan + coil)', 'PGD (Lüfter + Kühlschlange)')),
       ]),
       h('p', { class: 'muted small' }, tr(`* interpolated between printed speeds (n1 = ${n1t} rpm). Thermal capacities apply to the catalogue reference conditions; correct with f4…f7 (see Selection).`, `* zwischen gedruckten Drehzahlen interpoliert (n1 = ${n1t} 1/min). Wärmegrenzleistungen gelten für Katalog-Referenzbedingungen; Korrektur mit f4…f7 (siehe Auswahl).`)),
-    ]);
+    ], { open: false, id: 'cat' });
 
-    root.append(h('div', { class: 'msgs' }, msgs), unitSec, shaftSec, motorSec, accSec, coolSec, appSec, mountSec, geoSec, catSec,
-      h('p', { class: 'muted small' }, tr(`Model rebuilt in ${fmt(app.buildMs, 0)} ms.`, `Modell in ${fmt(app.buildMs, 0)} ms neu aufgebaut.`)));
+    root.append(unitSec,
+      section(tr('Expert check', 'Experten-Check'), [expertPanel(app)], { id: 'expert' }),
+      h('h2', { class: 'pnl-h' }, tr('Options', 'Optionen')), optionCards(app, ui, extras),
+      h('h2', { class: 'pnl-h' }, tr('Drive and data', 'Antrieb und Daten')), motorSec, appSec, shaftSec, geoSec, catSec);
   }
   render();
   return { el: root, refresh: render };

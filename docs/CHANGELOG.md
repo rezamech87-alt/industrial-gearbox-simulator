@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-22 — Redesign: start screen, options board, expert check
+
+- **Start screen** beside the live 3-D model: family, stages, size, ratio, driven machine.
+- **Options board** (`src/app/options.js`, `src/ui/optionCards.js`): 12 options, each variant marked as catalogue,
+  on request or not possible for the chosen unit. Choosing a variant moves the camera to the part.
+- **Expert check** (`src/app/expert.js`): findings with reason, source and remedy.
+- **New equipment**: torque-limiting backstop (after FLENDER operating instructions B3.A §3.8; slip torque illustrative),
+  holding brake independent of the auxiliary drive, off-line filter. Auxiliary drive on all types; outside
+  B3 horizontal units it is marked "on request" because MD 20.1, MD 20.2 and BA 5010 do not confirm it.
+- **Physics**: the torque-limiting backstop slips above its limit; the holding brake closes when no motor runs.
+- **3-D**: ribbed cast housing, RAL 5015 rendered true to colour, bright hall lighting, camera light, labels no longer overlap.
+- **UI**: light theme, view list on the left, one live strip at the bottom, so the gear unit stays unobstructed.
+  German texts for simulator states, permissives and auxiliary-drive rules. The event log is still English only.
+- The holding brake is now off by default (it was drawn with every auxiliary drive before).
+
 ## 2026-12-17 — Data fix: B4 shaft centre height `h`, sizes 13–22
 
 `src/data/md201.json` → `envelope_mm.B4`: the shaft centre height `h` for sizes 13–22 had been

@@ -1,4 +1,4 @@
-import { h, tr, trObj, lang, fmt, button, TAGS } from './dom.js';
+import { h, tr, trObj, lang, fmt, button, TAGS, trState } from './dom.js';
 import { VIEWS } from '../views/viewController.js';
 import { infoFor } from '../model/componentInfo.js';
 import { LineChart } from './chart.js';
@@ -9,21 +9,23 @@ import { thermalPanel } from './panels/thermal.js';
 import { monitorPanel } from './panels/monitor.js';
 import { selectionPanel } from './panels/selection.js';
 import { learnPanel } from './panels/learn.js';
+import { expertSummary } from './optionCards.js';
+import { createStartScreen } from './startScreen.js';
 
 const TABS = [
-  { id: 'configure', icon: '⚙', en: 'Configure', de: 'Konfiguration', make: configurePanel },
-  { id: 'operate', icon: '▶', en: 'Operate', de: 'Betrieb', make: operatePanel },
-  { id: 'engineering', icon: '⚙︎', en: 'Gears & forces', de: 'Verzahnung & Kräfte', make: engineeringPanel },
-  { id: 'thermal', icon: '🌡', en: 'Lube & thermal', de: 'Schmierung & Wärme', make: thermalPanel },
-  { id: 'monitor', icon: '〰', en: 'Monitoring', de: 'Überwachung', make: monitorPanel },
-  { id: 'selection', icon: '⌕', en: 'Selection', de: 'Auswahl', make: selectionPanel },
-  { id: 'learn', icon: '🎓', en: 'Learn', de: 'Lernen', make: learnPanel },
+  { id: 'configure', en: 'Configure', de: 'Konfiguration', make: configurePanel },
+  { id: 'operate', en: 'Operate', de: 'Betrieb', make: operatePanel },
+  { id: 'engineering', en: 'Gears & forces', de: 'Kräfte', make: engineeringPanel },
+  { id: 'thermal', en: 'Oil & heat', de: 'Öl & Wärme', make: thermalPanel },
+  { id: 'monitor', en: 'Monitoring', de: 'Überwachung', make: monitorPanel },
+  { id: 'selection', en: 'Selection', de: 'Auswahl', make: selectionPanel },
+  { id: 'learn', en: 'Learn', de: 'Lernen', make: learnPanel },
 ];
 
 const ANIM = [[1, 'Real time'], [1 / 5, '1/5'], [1 / 20, '1/20'], [1 / 100, '1/100'], [0, 'Pause']];
 
 export function createUI(app) {
-  const ui = { tab: 'configure', panel: null, tickAcc: 0, dashOpen: true, series: 'speed' };
+  const ui = { tab: 'configure', panel: null, tickAcc: 0, dashOpen: false, series: 'speed', openOpt: 'backstop' };
   const top = document.getElementById('topbar');
   const viewbar = document.getElementById('viewbar');
   const panelEl = document.getElementById('panel');
@@ -55,25 +57,35 @@ export function createUI(app) {
   function renderTop() {
     top.innerHTML = '';
     const d = app.d;
+    const chk = expertSummary(app);
+    const chkTxt = chk.errors ? tr(`${chk.errors} problem${chk.errors > 1 ? 's' : ''}`, `${chk.errors} Problem${chk.errors > 1 ? 'e' : ''}`)
+      : chk.warns ? tr(`${chk.warns} to check`, `${chk.warns} zu prüfen`) : tr('Selection OK', 'Auswahl in Ordnung');
     top.append(
       h('div', { class: 'brand' },
         h('div', { class: 'logo', 'aria-hidden': 'true' }, svgGear()),
-        h('div', {},
-          h('div', { class: 'brand-t' }, tr('Industrial Gearbox Engineering Simulator', 'Simulator für Industriegetriebe')),
-          h('div', { class: 'brand-s' }, tr('Independent educational simulator inspired by FLENDER helical & bevel-helical gear units — not an official FLENDER engineering, maintenance or product-selection tool.', 'Unabhängiger Lernsimulator, inspiriert von FLENDER Stirnrad- und Kegelstirnradgetrieben — kein offizielles FLENDER-Engineering-, Wartungs- oder Auswahlwerkzeug.')))),
+        h('div', { class: 'brand-x' },
+          h('div', { class: 'brand-t' }, tr('Industrial Gearbox Simulator', 'Industriegetriebe-Simulator')),
+          h('div', { class: 'brand-s', title: tr('Independent educational simulator inspired by FLENDER helical and bevel-helical gear units. Not an official FLENDER engineering, maintenance or product-selection tool.', 'Unabhängiger Lernsimulator, inspiriert von FLENDER Stirnrad- und Kegelstirnradgetrieben. Kein offizielles FLENDER-Engineering-, Wartungs- oder Auswahlwerkzeug.') }, tr('For learning, not an official FLENDER tool', 'Zum Lernen, kein offizielles FLENDER-Werkzeug')))),
       h('div', { class: 'top-mid' },
-        h('span', { class: 'chip chip-type', title: tr('Gear unit designation (MD 20.1 key)', 'Getriebebezeichnung (Schlüssel MD 20.1)') }, d.designation),
-        h('span', { class: 'chip' }, `iN ${app.cfg.iN} · i ${d.train.iActual.toFixed(2)}`),
-        h('div', { class: 'seg seg-mode' },
-          h('button', { class: app.cfg.mode === 'catalogue' ? 'on' : '', title: tr('Only combinations verified in the official catalogue MD 20.1', 'Nur im Katalog MD 20.1 verifizierte Kombinationen'), onclick: () => { app.set({ mode: 'catalogue' }); } }, tr('Catalogue mode', 'Katalogmodus')),
-          h('button', { class: app.cfg.mode === 'generic' ? 'on' : '', title: tr('Free engineering exploration; results labelled illustrative', 'Freie Exploration; Ergebnisse als illustrativ gekennzeichnet'), onclick: () => { app.set({ mode: 'generic' }); } }, tr('Generic mode', 'Generischer Modus')))),
+        h('button', { class: 'unit-btn', id: 'btnUnit', title: tr('Choose another gear unit', 'Anderes Getriebe wählen'), onclick: () => ui.start.open() },
+          h('b', {}, d.designation), h('span', {}, `iN ${app.cfg.iN}`), h('em', {}, tr('Change', 'Ändern'))),
+        h('button', { class: `chk ${chk.errors ? 'chk-error' : chk.warns ? 'chk-warn' : 'chk-ok'}`, id: 'btnCheck', title: tr('Open the expert check', 'Experten-Check öffnen'), onclick: showCheck }, chkTxt)),
       h('div', { class: 'top-r' },
-        h('select', { class: 'sel-sm', title: tr('Learning level', 'Lernniveau'), onchange: (e) => setLevel(e.target.value) },
+        h('select', { class: 'sel-sm', title: tr('Learning level', 'Lernniveau'), 'aria-label': tr('Learning level', 'Lernniveau'), onchange: (e) => setLevel(e.target.value) },
           [['beginner', tr('Beginner', 'Einsteiger')], ['intermediate', tr('Intermediate', 'Fortgeschritten')], ['advanced', tr('Advanced', 'Experte')]].map(([v, t]) => h('option', { value: v, selected: app.level === v }, t))),
         h('div', { class: 'seg' }, ['en', 'de'].map((l) => h('button', { class: lang.cur === l ? 'on' : '', onclick: () => setLang(l) }, l.toUpperCase()))),
-        h('button', { class: 'btn btn-accent', id: 'btnCine', onclick: () => (app.cinematic.playing ? app.cinematic.stop() : app.cinematic.play()) }, app.cinematic?.playing ? tr('■ Stop film', '■ Film stoppen') : tr('▶ Cinematic tour', '▶ Filmtour')),
-        h('button', { class: 'icon-btn', title: tr('Fullscreen', 'Vollbild'), onclick: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()) }, '⛶'),
-        h('button', { class: 'icon-btn', title: tr('Help & keyboard shortcuts', 'Hilfe & Tastenkürzel'), onclick: showHelp }, '?')));
+        h('button', { class: 'btn', id: 'btnCine', onclick: () => (app.cinematic.playing ? app.cinematic.stop() : app.cinematic.play()) }, cineText()),
+        h('button', { class: 'icon-btn', title: tr('Fullscreen', 'Vollbild'), 'aria-label': tr('Fullscreen', 'Vollbild'), onclick: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()) }, '⛶'),
+        h('button', { class: 'icon-btn', title: tr('Help & keyboard shortcuts', 'Hilfe & Tastenkürzel'), 'aria-label': tr('Help', 'Hilfe'), onclick: showHelp }, '?')));
+  }
+  const cineText = () => (app.cinematic?.playing ? tr('Stop film', 'Film stoppen') : tr('Play film', 'Film abspielen'));
+  function showCheck() {
+    document.body.classList.remove('panel-hidden');
+    ui.tab = 'configure';
+    renderPanel();
+    ui.layout();
+    const sec = panelEl.querySelector('[data-sec="expert"]');
+    if (sec) { sec.open = true; requestAnimationFrame(() => sec.scrollIntoView({ block: 'start' })); }
   }
 
   function setLevel(l) {
@@ -88,6 +100,7 @@ export function createUI(app) {
     const wm = document.getElementById('watermark');
     if (wm) wm.textContent = tr('Independent educational simulator inspired by FLENDER industrial gear units — not an official FLENDER tool · simulated values', 'Unabhängiger Lernsimulator, inspiriert von FLENDER-Industriegetrieben — kein offizielles FLENDER-Werkzeug · simulierte Werte');
     renderAll();
+    ui.start?.render();
     app.select(app.selected);
   }
 
@@ -109,17 +122,20 @@ export function createUI(app) {
         class: `vbtn ${mode === v.id ? 'on' : ''}`, 'data-view': v.id, title: `${tr(v.en, v.de)} [${v.key}]`,
         disabled: (v.id === 'backstop' && !app.unit.anchors.backstop) || (v.id === 'aux' && !app.unit.anchors.aux),
         onclick: () => app.setView(v.id),
-      }, h('span', { class: 'vk' }, v.key), tr(v.en, v.de)))),
-      h('div', { class: 'vb-row' },
-        ...sub,
-        h('label', { class: 'mini-toggle', title: tr('Speed / torque labels', 'Drehzahl-/Momentanzeigen') }, h('input', { type: 'checkbox', checked: app.labels.visible, onchange: (e) => { app.labels.visible = e.target.checked; } }), tr('Labels', 'Labels')),
-        h('label', { class: 'mini-toggle' }, h('input', { type: 'checkbox', checked: app.view.overlay.forces, onchange: (e) => { app.view.overlay.forces = e.target.checked; app.view.apply(app.view.mode, { keepCam: true }); } }), tr('Forces', 'Kräfte')),
-        h('label', { class: 'mini-toggle' }, h('input', { type: 'checkbox', checked: app.view.overlay.flow, onchange: (e) => { app.view.overlay.flow = e.target.checked; app.view.apply(app.view.mode, { keepCam: true }); } }), tr('Oil flow', 'Ölfluss')),
-        app.unit.anchors.fan ? h('label', { class: 'mini-toggle', title: tr('Cooling air of the shaft fan (illustrative streaks, not a flow calculation)', 'Kühlluft des Wellenlüfters (illustrative Strömungslinien, keine Strömungsberechnung)') }, h('input', { type: 'checkbox', checked: app.view.overlay.air, onchange: (e) => { app.view.overlay.air = e.target.checked; app.view.apply(app.view.mode, { keepCam: true }); } }), tr('Cooling air', 'Kühlluft')) : null,
-        h('span', { class: 'vb-l', title: tr('Visual slow motion only — displayed speeds are unchanged', 'Nur visuelle Zeitlupe — angezeigte Drehzahlen bleiben unverändert') }, tr('Animation', 'Animation')),
-        h('div', { class: 'seg' }, ANIM.map(([v, t]) => h('button', { class: Math.abs(app.anim.scale - v) < 1e-9 ? 'on' : '', onclick: () => { app.anim.scale = v; renderViewbar(); } }, v === 1 ? tr('Real', 'Echt') : v === 0 ? '❚❚' : t))),
-        h('span', { class: 'vb-note' }, app.anim.scale !== 1 ? tr('slow motion — values unchanged', 'Zeitlupe — Werte unverändert') : '')));
+      }, tr(v.en, v.de), h('span', { class: 'vk' }, v.key)))),
+      sub.length ? h('div', { class: 'vb-box' }, sub) : '',
+      h('div', { class: 'vb-box' },
+        h('span', { class: 'vb-l' }, tr('Show', 'Anzeigen')),
+        mini(tr('Labels', 'Beschriftung'), app.labels.visible, (v) => { app.labels.visible = v; }, tr('Speed / torque labels', 'Drehzahl-/Momentanzeigen')),
+        mini(tr('Forces', 'Kräfte'), app.view.overlay.forces, (v) => { app.view.overlay.forces = v; app.view.apply(app.view.mode, { keepCam: true }); }),
+        mini(tr('Oil flow', 'Ölfluss'), app.view.overlay.flow, (v) => { app.view.overlay.flow = v; app.view.apply(app.view.mode, { keepCam: true }); }),
+        app.unit.anchors.fan ? mini(tr('Cooling air', 'Kühlluft'), app.view.overlay.air, (v) => { app.view.overlay.air = v; app.view.apply(app.view.mode, { keepCam: true }); }, tr('Cooling air of the shaft fan (illustrative streaks, not a flow calculation)', 'Kühlluft des Wellenlüfters (illustrative Strömungslinien, keine Strömungsberechnung)')) : null),
+      h('div', { class: 'vb-box' },
+        h('span', { class: 'vb-l', title: tr('Visual slow motion only — displayed speeds are unchanged', 'Nur visuelle Zeitlupe — angezeigte Drehzahlen bleiben unverändert') }, tr('Rotation speed', 'Drehgeschwindigkeit')),
+        h('select', { class: 'sel-sm', 'aria-label': tr('Rotation speed', 'Drehgeschwindigkeit'), onchange: (e) => { app.anim.scale = Number(e.target.value); renderViewbar(); } },
+          ANIM.map(([v, t]) => h('option', { value: v, selected: Math.abs(app.anim.scale - v) < 1e-9 }, v === 1 ? tr('Real time', 'Echtzeit') : v === 0 ? tr('Paused', 'Pause') : tr(`Slow motion ${t}`, `Zeitlupe ${t}`))))));
   }
+  const mini = (txt, on, fn, title) => h('label', { class: 'mini-toggle', title }, h('input', { type: 'checkbox', checked: on, onchange: (e) => fn(e.target.checked) }), txt);
 
   // ---------------------------------------------------------------- panel
   function renderPanel() {
@@ -127,12 +143,12 @@ export function createUI(app) {
     const keep = prev && ui._lastTab === ui.tab ? prev.scrollTop : 0;
     ui._lastTab = ui.tab;
     panelEl.innerHTML = '';
-    const tabs = h('div', { class: 'tabs', role: 'tablist' }, TABS.map((t) => h('button', { role: 'tab', class: ui.tab === t.id ? 'on' : '', title: tr(t.en, t.de), onclick: () => { ui.tab = t.id; renderPanel(); } }, h('span', { class: 'ti' }, t.icon), h('span', { class: 'tl' }, tr(t.en, t.de)))));
+    const tabs = h('div', { class: 'tabs', role: 'tablist' }, TABS.map((t) => h('button', { role: 'tab', class: ui.tab === t.id ? 'on' : '', title: tr(t.en, t.de), 'aria-selected': String(ui.tab === t.id), onclick: () => { ui.tab = t.id; renderPanel(); } }, tr(t.en, t.de))));
     const T = TABS.find((t) => t.id === ui.tab);
     ui.panel = T.make(app, ui);
     const body = h('div', { class: 'panel-b' }, ui.panel.el);
     requestAnimationFrame(() => { body.scrollTop = keep; });
-    panelEl.append(tabs, body, h('button', { class: 'panel-toggle', title: tr('Hide / show panel', 'Panel ein-/ausblenden'), onclick: () => { document.body.classList.toggle('panel-hidden'); ui.layout(); } }, '⟩'));
+    panelEl.append(tabs, body, h('button', { class: 'panel-toggle', title: tr('Hide / show panel', 'Panel ein-/ausblenden'), 'aria-label': tr('Hide / show panel', 'Panel ein-/ausblenden'), onclick: () => { document.body.classList.toggle('panel-hidden'); ui.layout(); } }, '⟩'));
   }
 
   // ---------------------------------------------------------------- dashboard
@@ -140,7 +156,7 @@ export function createUI(app) {
   const SERIES_SETS = {
     speed: { en: 'Motor speed', de: 'Motordrehzahl', unit: 'rpm', ser: [['n1', (s) => Math.abs(s.nMotor)], ['HSS', (s) => Math.abs(s.nHss)]] },
     lss: { en: 'Output speed', de: 'Abtriebsdrehzahl', unit: 'rpm', ser: [['n2', (s) => s.nLss]] },
-    torque: { en: 'Output torque', de: 'Abtriebsmoment', unit: 'kNm', ser: [['T2', (s) => s.Tlss / 1000], ['T backstop', (s) => (/LOCKED/.test(s.backstop) ? s.Tbs / 1000 : 0)]] },
+    torque: { en: 'Output torque', de: 'Abtriebsmoment', unit: 'kNm', ser: [['T2', (s) => s.Tlss / 1000], ['T backstop', (s) => (/LOCKED|SLIPPING/.test(s.backstop) ? s.Tbs / 1000 : 0)]] },
     power: { en: 'Power', de: 'Leistung', unit: 'kW', ser: [['P in', (s) => s.Pin], ['P out', (s) => s.Pout], ['P loss', (s) => s.Ploss]] },
     temp: { en: 'Temperatures', de: 'Temperaturen', unit: '°C', ser: [['oil', (s) => s.oilT], ['bearing', (s) => s.bearingT], ['housing', (s) => s.housingT]] },
     motorT: { en: 'Motor torque', de: 'Motormoment', unit: 'Nm', ser: [['Tm', (s) => s.Tm]] },
@@ -148,23 +164,27 @@ export function createUI(app) {
   const kpis = {};
   function renderDash() {
     dash.innerHTML = '';
+    for (const k of Object.keys(kpis)) delete kpis[k];
     const K = (id, label, unit, tag) => {
       const v = h('b', {}, '—');
       kpis[id] = v;
       return h('div', { class: 'kpi', 'data-k': id }, h('span', { class: 'kpi-l' }, label, tag ? ' ' : '', tag || ''), h('span', { class: 'kpi-v' }, v, h('small', {}, unit)));
     };
-    const head = h('div', { class: 'dash-h' },
-      h('button', { class: 'dash-tg', onclick: () => { ui.dashOpen = !ui.dashOpen; dash.classList.toggle('closed', !ui.dashOpen); ui.layout(); } }, '▾ ', tr('Live dashboard', 'Live-Dashboard')),
-      h('span', { class: 'state', id: 'dashState' }, ''),
-      h('div', { class: 'dash-act' },
-        h('select', { class: 'sel-sm', onchange: (e) => { ui.series = e.target.value; chart.unit = SERIES_SETS[ui.series].unit; } }, Object.entries(SERIES_SETS).map(([k, v]) => h('option', { value: k, selected: ui.series === k }, `${tr(v.en, v.de)} (${v.unit})`))),
-        button(tr('Export CSV', 'CSV-Export'), exportCSV, { cls: 'btn-sm' }),
-        button(tr('Clear', 'Leeren'), () => { app.history.length = 0; }, { cls: 'btn-sm btn-ghost' })));
-    const tiles = h('div', { class: 'kpis' },
-      K('n1', 'n1', tr('rpm', '1/min')), K('n2', 'n2', tr('rpm', '1/min')), K('T2', 'T2', 'kNm'), K('Pin', 'P1', 'kW'), K('Pout', 'P2', 'kW'),
-      K('eta', 'η', '%'), K('Ploss', tr('Loss', 'Verlust'), 'kW'), K('oil', tr('Oil', 'Öl'), '°C'), K('svc', 'T2/T2N', '%'), K('bs', tr('Backstop', 'Rücklaufsp.'), ''));
-    dash.append(head, h('div', { class: 'dash-b' }, tiles, chart.el, h('div', { class: 'dash-note' }, TAGS.sim(), ' ', tr('Illustrative dynamic model — rated values from catalogue data where available.', 'Illustratives Dynamikmodell — Nennwerte aus Katalogdaten, wo verfügbar.'))));
-    dash.classList.toggle('closed', !ui.dashOpen);
+    dash.append(
+      h('div', { class: 'dash-h' },
+        h('button', { class: 'btn', id: 'dashRun', onclick: () => (app.sim.motorOn ? app.command('stopMain') : app.command('startMain', 1)) }, ''),
+        h('span', { class: 'state', id: 'dashState' }, ''),
+        h('div', { class: 'kpis' },
+          K('n1', 'n1', tr('rpm', '1/min')), K('n2', 'n2', tr('rpm', '1/min')), K('T2', 'T2', 'kNm'), K('Pin', 'P1', 'kW'),
+          K('eta', 'η', '%'), K('oil', tr('Oil', 'Öl'), '°C'), K('svc', 'T2/T2N', '%'), K('bs', tr('Backstop', 'Rücklaufsperre'), ''), app.cfg.brake ? K('brake', tr('Brake', 'Bremse'), '') : null),
+        h('button', { class: 'btn btn-ghost btn-sm dash-tg', 'aria-expanded': String(ui.dashOpen), onclick: () => { ui.dashOpen = !ui.dashOpen; renderDash(); ui.layout(); } }, ui.dashOpen ? tr('Hide chart', 'Diagramm aus') : tr('Chart', 'Diagramm'))),
+      ui.dashOpen ? h('div', { class: 'dash-b' },
+        h('div', { class: 'dash-act' },
+          h('select', { class: 'sel-sm', 'aria-label': tr('Chart', 'Diagramm'), onchange: (e) => { ui.series = e.target.value; chart.unit = SERIES_SETS[ui.series].unit; } }, Object.entries(SERIES_SETS).map(([k, v]) => h('option', { value: k, selected: ui.series === k }, `${tr(v.en, v.de)} (${v.unit})`))),
+          button(tr('Export CSV', 'CSV-Export'), exportCSV, { cls: 'btn-sm' }),
+          button(tr('Clear', 'Leeren'), () => { app.history.length = 0; }, { cls: 'btn-sm btn-ghost' }),
+          h('div', { class: 'dash-note' }, TAGS.sim(), ' ', tr('Illustrative dynamic model. Rated values come from the catalogue where printed.', 'Illustratives Dynamikmodell. Nennwerte stammen aus dem Katalog, wo gedruckt.'))),
+        chart.el) : '');
   }
   function updateDash() {
     const s = app.sample; if (!s) return;
@@ -178,16 +198,22 @@ export function createUI(app) {
     const svc = (Math.abs(s.Tlss) / app.d.sim.T2Nnom) * 100;
     set('svc', fmt(svc, 0));
     kpis.svc?.parentElement.parentElement.classList.toggle('warn', svc > 100);
-    const locked = /LOCKED/.test(s.backstop);
-    set('bs', !app.cfg.backstop ? tr('n/a', 'n. v.') : locked ? tr('LOCKED', 'GESPERRT') : tr('free', 'frei'));
-    kpis.bs?.parentElement.parentElement.classList.toggle('alarm', locked);
+    const locked = /LOCKED/.test(s.backstop), slip = /SLIPPING/.test(s.backstop);
+    set('bs', !app.cfg.backstop ? tr('none', 'keine') : slip ? tr('SLIPS', 'RUTSCHT') : locked ? tr('LOCKED', 'GESPERRT') : tr('free', 'frei'));
+    kpis.bs?.parentElement.parentElement.classList.toggle('hold', locked);
+    kpis.bs?.parentElement.parentElement.classList.toggle('alarm', slip);
+    set('brake', /closed/.test(s.brake) ? tr('closed', 'zu') : tr('open', 'offen'));
+    kpis.brake?.parentElement.parentElement.classList.toggle('hold', /closed/.test(s.brake));
+    const run = document.getElementById('dashRun');
+    if (run) { const on = app.sim.motorOn, t = on ? tr('Stop', 'Stopp') : tr('Start', 'Start'); if (run.textContent !== t) { run.textContent = t; run.className = `btn ${on ? 'btn-stop' : 'btn-go'}`; } }
     kpis.oil?.parentElement.parentElement.classList.toggle('warn', s.oilT > 90);
     const st = document.getElementById('dashState');
     if (st) {
-      const txt = `${s.state}${s.fault ? ` · ${s.fault.code}` : ''} · t = ${fmt(s.t, 1)} s · ${tr('thermal ×', 'Wärme ×')}${app.thermalScale}`;
-      if (st.textContent !== txt) st.textContent = txt;
+      const txt = `${trState(s.state)}${s.fault ? ` · ${s.fault.code}` : ''}`;
+      if (st.textContent !== txt) { st.textContent = txt; st.title = `t = ${fmt(s.t, 1)} s · ${tr('thermal model ×', 'Wärmemodell ×')}${app.thermalScale}`; }
       st.className = `state ${s.fault ? 'bad' : /RUNNING/.test(s.state) ? 'ok' : ''}`;
     }
+    if (!ui.dashOpen) return;
     // chart: last 60 s
     const H = app.history;
     const n = H.length; const i0 = Math.max(0, n - 600);
@@ -206,7 +232,7 @@ export function createUI(app) {
     let framed = false; try { framed = window.self !== window.top; } catch { framed = true; }
     if (framed) {
       // sandboxed embed (downloads are blocked): show the CSV with a Copy button instead
-      const ta = h('textarea', { class: 'csv-box', readonly: true, rows: 14, style: 'width:100%;font:12px var(--mono, monospace);background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:8px' });
+      const ta = h('textarea', { class: 'csv-box', readonly: true, rows: 14, style: 'width:100%;font:12px var(--mono, monospace);background:var(--bg-0);color:var(--tx-0);border:1px solid var(--line-2);border-radius:6px;padding:8px' });
       ta.value = csv;
       const copy = () => { ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* ignore */ } ui.toast(ok ? tr('CSV copied to clipboard', 'CSV in die Zwischenablage kopiert') : tr('Press Ctrl/Cmd+C to copy', 'Zum Kopieren Strg/Cmd+C drücken'), ok ? 'ok' : 'warn'); };
       ui.modal(tr(`Recorded data (${H.length} rows, CSV)`, `Aufgezeichnete Daten (${H.length} Zeilen, CSV)`), h('div', {}, h('p', {}, tr('Downloads are blocked in this embedded view — copy the CSV and paste it into a file.', 'Downloads sind in dieser eingebetteten Ansicht gesperrt — CSV kopieren und in eine Datei einfügen.')), ta, h('div', { style: 'margin-top:8px' }, button(tr('Copy CSV', 'CSV kopieren'), copy, { cls: 'btn-primary' }))), { wide: true });
@@ -222,10 +248,10 @@ export function createUI(app) {
     info.innerHTML = '';
     if (!id) { info.classList.remove('on'); return; }
     const p = app.unit.parts[id];
-    const I = infoFor(p.kind);
+    const I = infoFor(p.kind === 'backstop' && app.cfg.backstopType === 'torqueLimiting' ? 'backstopLimiting' : p.kind);
     const live = h('div', { class: 'info-live', id: 'infoLive' });
     info.append(
-      h('div', { class: 'info-h' }, h('div', {}, h('div', { class: 'info-k' }, p.kind.replace(/_/g, ' ')), h('h3', {}, p.label ? trObj(p.label) || p.label : trObj(I.name))), h('button', { class: 'icon-btn', onclick: () => app.select(null) }, '✕')),
+      h('div', { class: 'info-h' }, h('div', {}, h('div', { class: 'info-k' }, p.kind.replace(/_/g, ' ')), h('h3', {}, p.label ? trObj(p.label) || p.label : trObj(I.name))), h('button', { class: 'icon-btn', 'aria-label': tr('Close', 'Schließen'), onclick: () => app.select(null) }, '✕')),
       I.approx ? h('div', { class: 'info-tags' }, TAGS.approx()) : null,
       I.visualRef ? h('div', { class: 'info-tags' }, TAGS.illus(), ' ', tr('generic visual reference', 'generische visuelle Referenz')) : null,
       h('div', { class: 'info-sec' }, h('h4', {}, tr('Function', 'Funktion')), h('p', {}, trObj(I.fn))),
@@ -255,8 +281,9 @@ export function createUI(app) {
       rows.push(['Ft / Fr / Fa', `${fmt(f.Ft / 1000, 1)} / ${fmt(f.Fr / 1000, 1)} / ${fmt(f.Fa / 1000, 1)} kN`]);
     }
     if (p.kind === 'oil' || p.kind === 'oilLevel') rows.push([tr('Oil temperature', 'Öltemperatur'), `${fmt(s.oilT, 1)} °C`], [tr('Viscosity', 'Viskosität'), `${fmt(s.viscosity, 0)} mm²/s`], [tr('Quantity (catalogue)', 'Menge (Katalog)'), `${fmt(app.d.lss.oil_l, 0)} l`]);
-    if (p.kind === 'backstop') rows.push([tr('State', 'Zustand'), s.backstop], [tr('Holding torque', 'Haltemoment'), `${fmt(s.Tbs / 1000, 2)} kNm`], [tr('Peak', 'Spitze'), `${fmt(s.TbsPeak / 1000, 2)} kNm`]);
-    if (p.kind === 'auxFlange') rows.push([tr('Clutch', 'Freilauf'), s.clutch], [tr('Aux output', 'Hilfsabtrieb'), `${fmt(s.nAuxOut, 2)} ${tr('rpm', '1/min')}`]);
+    if (p.kind === 'backstop') rows.push([tr('State', 'Zustand'), trState(s.backstop)], [tr('Holding torque', 'Haltemoment'), `${fmt(s.Tbs / 1000, 2)} kNm`], [tr('Peak', 'Spitze'), `${fmt(s.TbsPeak / 1000, 2)} kNm`], ...(Number.isFinite(s.TbsSlip) ? [[tr('Slip torque (illustrative)', 'Rutschmoment (illustrativ)'), `${fmt(s.TbsSlip / 1000, 2)} kNm`]] : []));
+    if (p.kind === 'brake') rows.push([tr('State', 'Zustand'), trState(s.brake)]);
+    if (p.kind === 'auxFlange') rows.push([tr('Clutch', 'Freilauf'), trState(s.clutch)], [tr('Aux output', 'Hilfsabtrieb'), `${fmt(s.nAuxOut, 2)} ${tr('rpm', '1/min')}`]);
     if (p.kind === 'motor') rows.push([tr('Speed', 'Drehzahl'), `${fmt(s.nMotor, 0)} ${tr('rpm', '1/min')}`], [tr('Torque', 'Moment'), `${fmt(s.Tm, 0)} Nm`], [tr('Rated', 'Nenn'), `${app.cfg.motorP} kW / ${app.cfg.motorN} ${tr('rpm', '1/min')}`]);
     if (p.kind.startsWith('housing')) rows.push([tr('Housing temperature', 'Gehäusetemperatur'), `${fmt(s.housingT, 1)} °C`], [tr('Weight (catalogue)', 'Gewicht (Katalog)'), `${fmt(app.d.lss.weight_kg, 0)} kg`]);
     if (p.kind.startsWith('bearing')) rows.push([tr('Bearing temperature (model)', 'Lagertemperatur (Modell)'), `${fmt(s.bearingT, 1)} °C`]);
@@ -277,10 +304,10 @@ export function createUI(app) {
       document.body.style.cursor = 'pointer';
     }
     if (ev === 'select') renderInfo(data);
-    if (ev === 'build') { renderAll(); }
-    if (ev === 'config') { renderTop(); ui.panel?.refresh?.(); }
+    if (ev === 'build') { renderAll(); ui.start?.render(); }
+    if (ev === 'config') { renderTop(); ui.panel?.refresh?.(); ui.start?.render(); }
     if (ev === 'view') renderViewbar();
-    if (ev === 'cinematic') renderTop();
+    if (ev === 'cinematic') { renderTop(); ui.layout(); }
     if (ev === 'command' && data.ok === false) {
       const e = app.sim.events[0];
       if (e && (e.level === 'error' || e.level === 'warn')) ui.toast(e.msg, e.level === 'error' ? 'error' : 'warn', 7000);
@@ -304,7 +331,7 @@ export function createUI(app) {
       h('p', { class: 'muted' }, tr('This is an independent educational simulator inspired by FLENDER industrial gear units. It is not an official FLENDER engineering, maintenance or product-selection tool. FLENDER is a trademark of its owner; no affiliation is implied.', 'Dies ist ein unabhängiger Lernsimulator, inspiriert von FLENDER-Industriegetrieben. Es ist kein offizielles FLENDER-Engineering-, Wartungs- oder Auswahlwerkzeug. FLENDER ist eine Marke ihres Inhabers; es besteht keine Verbindung.'))));
   }
   window.addEventListener('keydown', (e) => {
-    if (e.target.closest('input, select, textarea')) return;
+    if (e.target.closest?.('input, select, textarea') || ui.start?.isOpen) return;
     if (e.key === 'Escape') { if (app.cinematic.playing) app.cinematic.stop(); else app.select(null); return; }
     const v = VIEWS.find((x) => x.key.toLowerCase() === e.key.toLowerCase());
     if (v && !e.metaKey && !e.ctrlKey) { app.setView(v.id); return; }
@@ -314,11 +341,15 @@ export function createUI(app) {
   });
 
   // ---------------------------------------------------------------- layout & frame
+  /** Screen edges covered by the UI → the camera frames the gear unit in the free area. */
   ui.layout = () => {
-    const hidden = document.body.classList.contains('panel-hidden') || document.body.classList.contains('noui');
-    const pw = hidden ? 0 : panelEl.offsetWidth;
-    const dh = document.body.classList.contains('noui') ? 0 : dash.offsetHeight;
-    app.stage.setPanelInset?.(pw, dh);
+    const B = document.body.classList;
+    if (B.contains('noui') || B.contains('cinematic')) { app.stage.setPanelInset(0, 0, 0, 0); return; }
+    const narrow = window.innerWidth <= 900;
+    if (B.contains('starting')) { const st = document.getElementById('start'); app.stage.setPanelInset(0, narrow ? st.offsetHeight : 0, narrow ? 0 : st.offsetWidth, 0); return; }
+    const shown = !B.contains('panel-hidden');
+    if (narrow) { app.stage.setPanelInset(0, dash.offsetHeight + (shown ? panelEl.offsetHeight : 0), 0, top.offsetHeight + viewbar.offsetHeight); return; }
+    app.stage.setPanelInset(shown ? panelEl.offsetWidth : 0, dash.offsetHeight, viewbar.offsetWidth + 12, top.offsetHeight);
   };
   ui.frame = (dt) => {
     ui.tickAcc += dt;
@@ -328,20 +359,15 @@ export function createUI(app) {
     updateInfoLive();
     ui.panel?.tick?.();
     const b = document.getElementById('btnCine');
-    if (b) { const t = app.cinematic?.playing ? tr('■ Stop film', '■ Film stoppen') : tr('▶ Cinematic tour', '▶ Filmtour'); if (b.textContent !== t) b.textContent = t; }
+    if (b && b.textContent !== cineText()) b.textContent = cineText();
   };
 
-  function renderAll() { renderTop(); renderViewbar(); renderPanel(); renderDash(); if (app.selected) renderInfo(app.selected); requestAnimationFrame(() => ui.layout()); }
+  function renderAll() { renderTop(); renderViewbar(); renderPanel(); renderDash(); if (app.selected) renderInfo(app.selected); ui.layout(); }
   ui.renderPanel = renderPanel;
   ui.renderAll = renderAll;
   ui.setLang = setLang;
+  ui.start = createStartScreen(app, ui);
   setLang(lang.cur);
-  // show the disclaimer once per session
-  let seen = false; // storage can be blocked in sandboxed embeds
-  try { seen = !!sessionStorage.getItem('gbx-disclaimer'); sessionStorage.setItem('gbx-disclaimer', '1'); } catch { /* show it again */ }
-  if (!seen && !document.body.classList.contains('capture')) {
-    setTimeout(() => ui.toast(tr('Independent educational simulator — not an official FLENDER tool. Values are tagged Catalogue / Calculated / Illustrative.', 'Unabhängiger Lernsimulator — kein offizielles FLENDER-Werkzeug. Werte sind als Katalog / Berechnet / Illustrativ gekennzeichnet.'), 'info', 8000), 600);
-  }
   return ui;
 }
 

@@ -24,7 +24,8 @@ export async function startServer() {
 export async function launchBrowser({ headless = true } = {}) {
   const args = ['--ignore-gpu-blocklist', '--enable-gpu-rasterization', '--disable-background-timer-throttling'];
   if (process.platform === 'darwin') args.push('--use-angle=metal');
-  return chromium.launch({ headless, args });
+  // CHROMIUM_PATH: use a browser that is already installed instead of the one Playwright downloads
+  return chromium.launch({ headless, args, executablePath: process.env.CHROMIUM_PATH || undefined });
 }
 
 export async function gpuInfo(page) {

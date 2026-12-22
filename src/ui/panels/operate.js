@@ -1,4 +1,4 @@
-import { h, tr, fmt, slider, toggle, section, kv, note, TAGS, button, formula, select } from '../dom.js';
+import { h, tr, fmt, slider, toggle, section, kv, note, TAGS, button, formula, select, trState, trObj } from '../dom.js';
 import { rotationSense } from '../../sim/geartrain.js';
 import { AUX_DRIVE } from '../../data/catalog.js';
 
@@ -55,8 +55,10 @@ export function operatePanel(app, ui) {
     const sc = (txt, fn, hint) => h('button', { class: 'scn', title: hint, onclick: fn }, txt);
     const scenarios = section(tr('Scenarios', 'Szenarien'), [h('div', { class: 'scn-grid' },
       sc(tr('Normal start under load', 'Normaler Anlauf unter Last'), () => { app.set({ faults: {}, loaded: true, loadFactor: 1 }); cmd('resetSim'); cmd('startMain', 1); app.setView('drivetrain'); }),
-      sc(tr('Stop a loaded incline → backstop', 'Beladenen Förderer stoppen → Rücklaufsperre'), () => { if (!c.backstop) app.set({ backstop: true }); app.set({ loaded: true, loadFactor: 1, application: c.application === 'conveyor' || c.application === 'elevator' ? c.application : 'conveyor' }); setTimeout(() => { if (!app.sim.motorOn) cmd('startMain', 1); setTimeout(() => { cmd('stopMain'); app.setView('backstop'); }, 6000); }, 50); }),
-      sc(tr('Without backstop: runback', 'Ohne Rücklaufsperre: Rücklauf'), () => { app.set({ backstop: false, loaded: true, application: c.application === 'elevator' ? 'elevator' : 'conveyor' }); setTimeout(() => { cmd('startMain', 1); setTimeout(() => cmd('stopMain'), 6000); }, 50); }),
+      sc(tr('Stop a loaded incline → backstop', 'Beladenen Förderer stoppen → Rücklaufsperre'), () => { app.set({ backstop: true, backstopType: 'standard', brake: false }); app.set({ loaded: true, loadFactor: 1, application: c.application === 'conveyor' || c.application === 'elevator' ? c.application : 'conveyor' }); setTimeout(() => { if (!app.sim.motorOn) cmd('startMain', 1); setTimeout(() => { cmd('stopMain'); app.setView('backstop'); }, 6000); }, 50); }),
+      sc(tr('Without backstop: runback', 'Ohne Rücklaufsperre: Rücklauf'), () => { app.set({ backstop: false, brake: false, loaded: true, application: c.application === 'elevator' ? 'elevator' : 'conveyor' }); setTimeout(() => { cmd('startMain', 1); setTimeout(() => cmd('stopMain'), 6000); }, 50); }),
+      sc(tr('Torque-limiting backstop slips', 'Drehmomentbegrenzende Sperre rutscht'), () => { app.set({ backstop: true, backstopType: 'torqueLimiting', backstopSlip: 0.8, brake: false, loaded: true, loadFactor: 1, application: c.application === 'elevator' ? 'elevator' : 'conveyor' }); setTimeout(() => { cmd('startMain', 1); setTimeout(() => { cmd('stopMain'); app.setView('backstop'); }, 6000); }, 50); }, tr('The slip torque is set below the load torque on purpose', 'Das Rutschmoment liegt hier absichtlich unter dem Lastmoment')),
+      sc(tr('Holding brake holds the load', 'Haltebremse hält die Last'), () => { app.set({ backstop: false, brake: true, loaded: true, loadFactor: 1, application: c.application === 'elevator' ? 'elevator' : 'conveyor' }); setTimeout(() => { cmd('startMain', 1); setTimeout(() => cmd('stopMain'), 6000); }, 50); }),
       sc(tr('Attempt reverse start', 'Rückwärtsstart versuchen'), () => cmd('startMain', -1)),
       sc(tr('Power failure at full load', 'Netzausfall bei Volllast'), () => { if (!app.sim.motorOn) { cmd('startMain', 1); setTimeout(() => cmd('powerFail'), 6000); } else cmd('powerFail'); }),
       sc(tr('Overload 140 %', 'Überlast 140 %'), () => { app.set({ loadFactor: 1.4 }); if (!app.sim.motorOn) cmd('startMain', 1); }),
@@ -65,10 +67,10 @@ export function operatePanel(app, ui) {
       hasAux ? sc(tr('Speed monitor failed', 'Drehzahlwächter ausgefallen'), () => app.set({ faults: { ...c.faults, speedMon: true } })) : null,
       hasAux ? sc(tr('Seized overrunning clutch', 'Freilauf blockiert'), () => app.set({ faults: { ...c.faults, clutch: true } })) : null,
       sc(tr('Clear all faults', 'Alle Fehler löschen'), () => { app.set({ faults: {}, loadFactor: 1 }); cmd('reset'); }),
-    ), !hasAux ? note(tr('Configure an auxiliary drive (B3..H) to unlock the auxiliary-drive scenarios.', 'Hilfsantrieb (B3..H) konfigurieren, um die Hilfsantriebs-Szenarien freizuschalten.'), 'info') : null]);
+    ), !hasAux ? note(tr('Add an auxiliary drive under Configure to use the auxiliary-drive scenarios.', 'Unter Konfiguration einen Hilfsantrieb anbauen, um die Hilfsantriebs-Szenarien zu nutzen.'), 'info') : null]);
 
     // ---- aux facts
-    const auxSec = hasAux ? section(tr('Auxiliary drive — rules (BA 5010 §3.18)', 'Hilfsantrieb — Regeln (BA 5010 §3.18)'), [h('ul', { class: 'facts' }, AUX_DRIVE.facts.map((f) => h('li', {}, f))), refs.permAux], { open: false, tag: TAGS.cat() }) : null;
+    const auxSec = hasAux ? section(tr('Auxiliary drive — rules (BA 5010 §3.18)', 'Hilfsantrieb — Regeln (BA 5010 §3.18)'), [h('ul', { class: 'facts' }, AUX_DRIVE.facts.map((f) => h('li', {}, trObj(f)))), refs.permAux], { open: false, tag: TAGS.cat() }) : null;
 
     refs.log = h('div', { class: 'log' });
     root.append(desk, refs.state, section(tr('Main-drive permissives', 'Freigaben Hauptantrieb'), [refs.perm]), drive, liveSec, rotSec, scenarios, auxSec,
@@ -80,9 +82,9 @@ export function operatePanel(app, ui) {
     const s = app.sample; if (!s) return;
     const sim = app.sim, d = app.d, c = app.cfg;
     refs.state.className = `state-big ${s.fault ? 'bad' : /RUNNING/.test(s.state) ? 'ok' : /STARTING|STOPPING/.test(s.state) ? 'busy' : ''}`;
-    const st = `${s.state}${s.fault ? ` — ${s.fault.code}: ${s.fault.msg}` : ''}${sim.powerOK ? '' : tr(' — NO POWER', ' — KEIN NETZ')}`;
+    const st = `${trState(s.state)}${s.fault ? ` — ${s.fault.code}: ${s.fault.msg}` : ''}${sim.powerOK ? '' : tr(' — NO POWER', ' — KEIN NETZ')}`;
     if (refs.state.textContent !== st) refs.state.textContent = st;
-    const permHTML = (list) => list.map((p) => `<div class="${p.ok ? 'ok' : 'no'}">${p.ok ? '✔' : '✖'} ${p.name}</div>`).join('');
+    const permHTML = (list) => list.map((p) => `<div class="${p.ok ? 'ok' : 'no'}">${p.ok ? '✔' : '✖'} ${p.name.replace(/^[^:]+/, (n) => trState(n))}</div>`).join('');
     const ph = permHTML(sim.mainPermissives());
     if (refs.perm.innerHTML !== ph) refs.perm.innerHTML = ph;
     if (refs.permAux && c.auxDrive !== 'none') { const pa = `<h4>${tr('Auxiliary permissives', 'Freigaben Hilfsantrieb')}</h4>` + permHTML(sim.auxPermissives()); if (refs.permAux.innerHTML !== pa) refs.permAux.innerHTML = pa; }
@@ -104,8 +106,9 @@ export function operatePanel(app, ui) {
       [tr('Peak T2 (this run)', 'Spitzen-T2 (dieser Lauf)'), `${fmt(Math.max(...app.history.slice(-3000).map((x) => Math.abs(x.Tlss)), 0) / 1000, 2)} kNm`],
       ['P1 / P2 / Ploss', `${fmt(s.Pin, 1)} / ${fmt(s.Pout, 1)} / ${fmt(s.Ploss, 2)} kW`],
       ['η = P2/P1', Math.abs(s.nHss) > 1 && s.Pin > 0.5 ? `${fmt(s.eta * 100, 1)} %` : tr('— (undefined at standstill)', '— (im Stillstand undefiniert)')],
-      [tr('Backstop', 'Rücklaufsperre'), `${s.backstop}${/LOCKED/.test(s.backstop) ? ` · ${fmt(s.Tbs / 1000, 2)} kNm` : ''}`],
-      c.auxDrive !== 'none' ? [tr('Aux motor / output / clutch', 'Hilfsmotor / -abtrieb / Freilauf'), `${fmt(s.nAuxMotor, 0)} / ${fmt(s.nAuxOut, 2)} ${tr('rpm', '1/min')} · ${s.clutch}`] : null,
+      [tr('Backstop', 'Rücklaufsperre'), `${c.backstop ? trState(s.backstop) : tr('none', 'keine')}${/LOCKED|SLIPPING/.test(s.backstop) ? ` · ${fmt(s.Tbs / 1000, 2)} kNm` : ''}`],
+      c.brake ? [tr('Holding brake', 'Haltebremse'), trState(s.brake)] : null,
+      c.auxDrive !== 'none' ? [tr('Aux motor / output / clutch', 'Hilfsmotor / -abtrieb / Freilauf'), `${fmt(s.nAuxMotor, 0)} / ${fmt(s.nAuxOut, 2)} ${tr('rpm', '1/min')} · ${trState(s.clutch)}`] : null,
       s.runback ? [tr('Runback (LSS)', 'Rücklauf (LSS)'), `${fmt(s.runback, 2)} ${tr('rev', 'U')}`] : null,
     ].filter(Boolean);
     const html = `<table class="kv">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>`;

@@ -24,7 +24,7 @@ export function optionBoard(cfg, d) {
   const bsStatus = bs.ok ? 'documented' : bs.request ? 'request' : 'blocked';
   const bsWhy = E(bs.why, bs.whyDe);
   const backstop = {
-    id: 'backstop', group: 'safety', name: E('Backstop', 'Rücklaufsperre'), part: 'backstop', view: 'backstop',
+    id: 'backstop', group: 'safety', name: E('Backstop', 'Rücklaufsperre'), part: 'backstop',
     what: E('Lets the shaft turn in one direction only, so a loaded conveyor cannot run back.', 'Lässt nur eine Drehrichtung zu, damit ein beladener Förderer nicht zurückläuft.'),
     when: E('Needed for inclined conveyors, bucket elevators and hoists. Not for reversing drives.', 'Nötig bei Steigförderern, Becherwerken und Hebezeugen. Nicht bei Reversierbetrieb.'),
     choices: [
@@ -52,7 +52,7 @@ export function optionBoard(cfg, d) {
     ...(cfg.type === 'H1' ? { auxConn: 'HSS' } : {}),
   });
   const aux = {
-    id: 'aux', group: 'safety', name: E('Auxiliary drive', 'Hilfsantrieb'), part: 'auxMotor', view: 'aux',
+    id: 'aux', group: 'safety', name: E('Auxiliary drive', 'Hilfsantrieb'), part: 'auxMotor',
     what: E('A small geared motor turns the machine slowly through an overrunning clutch while the main motor is off.', 'Ein kleiner Getriebemotor dreht die Maschine über einen Freilauf langsam, während der Hauptmotor aus ist.'),
     when: E('For belt inspection and maintenance, or to empty a loaded belt after a failure of the main drive.', 'Für Gurtinspektion und Wartung oder um einen beladenen Gurt nach Ausfall des Hauptantriebs leer zu fahren.'),
     choices: [
@@ -65,7 +65,7 @@ export function optionBoard(cfg, d) {
   // ---- holding brake
   const brakeWhy = E('Part of the coupling and motor package; MD 20.1 does not size it. The braking torque in the simulator is illustrative.', 'Teil des Kupplungs- und Motorpakets; MD 20.1 legt sie nicht aus. Das Bremsmoment im Simulator ist illustrativ.');
   const brake = {
-    id: 'brake', group: 'safety', name: E('Holding brake', 'Haltebremse'), part: 'coupling', view: 'drivetrain',
+    id: 'brake', group: 'safety', name: E('Holding brake', 'Haltebremse'), part: 'brake',
     what: E('A spring-applied disc brake on the coupling holds the drive when the motor is off.', 'Eine federbetätigte Scheibenbremse an der Kupplung hält den Antrieb bei ausgeschaltetem Motor.'),
     when: E('For positioning, declining conveyors and reversing drives that must hold a load.', 'Zum Positionieren, bei Abwärtsförderern und bei reversierenden Antrieben, die eine Last halten müssen.'),
     choices: [
@@ -83,11 +83,11 @@ export function optionBoard(cfg, d) {
       : kW ? E(`Thermal capacity ${kW} kW at 20 °C (MD 20.1).`, `Wärmegrenzleistung ${kW} kW bei 20 °C (MD 20.1).`)
         : E('MD 20.1 prints no thermal capacity for this unit and ratio.', 'MD 20.1 nennt für dieses Getriebe und diese Übersetzung keine Wärmegrenzleistung.');
     const patch = { cooling: id };
-    if (!key && cfg.lube === 'splash') patch.lube = 'motorPump';
+    if (!key && cfg.lube === 'splash') Object.assign(patch, { lube: 'motorPump', filter: true });
     return ch(id, en, de, kW || id === 'none' ? 'documented' : 'request', why, patch, cfg.cooling === id);
   };
   const cooling = {
-    id: 'cooling', group: 'oil', name: E('Cooling', 'Kühlung'), part: { fan: 'fan', fanCoil: 'fan', coil: 'coolingCoil', oilAir: 'cooler', oilWater: 'cooler' }[cfg.cooling] ?? null, view: null,
+    id: 'cooling', group: 'oil', name: E('Cooling', 'Kühlung'), part: { fan: 'fan', fanCoil: 'fan', coil: 'coolingCoil', oilAir: 'cooler', oilWater: 'cooler' }[cfg.cooling] ?? null,
     what: E('Removes the heat that gears, bearings and oil churning produce.', 'Führt die Wärme ab, die Verzahnung, Lager und Ölplanschen erzeugen.'),
     when: E('Needed when the power to transmit is above the thermal capacity without cooling.', 'Nötig, wenn die zu übertragende Leistung über der Wärmegrenzleistung ohne Kühlung liegt.'),
     choices: [
@@ -100,16 +100,16 @@ export function optionBoard(cfg, d) {
   // ---- lubrication
   const LN = { splash: ['Splash lubrication', 'Tauchschmierung'], shaftPump: ['Pump driven by the gear shaft', 'Pumpe von der Getriebewelle'], motorPump: ['Motor pump', 'Motorpumpe'], external: ['Separate oil system', 'Separate Ölanlage'] };
   const lube = {
-    id: 'lube', group: 'oil', name: E('Lubrication', 'Schmierung'), part: { shaftPump: 'shaftPump', motorPump: 'pumpUnit', external: 'pumpUnit' }[cfg.lube] ?? null, view: 'lube',
+    id: 'lube', group: 'oil', name: E('Lubrication', 'Schmierung'), part: { shaftPump: 'shaftPump', motorPump: 'pumpUnit', external: 'pumpUnit' }[cfg.lube] ?? null,
     what: E('Brings oil to the teeth and bearings, either by the dipping wheels or with a pump.', 'Bringt Öl an Zähne und Lager, entweder über die eintauchenden Räder oder mit einer Pumpe.'),
     when: E('A pump is needed for oil coolers, high speeds and many vertical units.', 'Eine Pumpe ist bei Ölkühlern, hohen Drehzahlen und vielen vertikalen Getrieben nötig.'),
     choices: d.lubeOpts.map((o) => ch(o.key, ...LN[o.key], o.ok ? 'documented' : 'request', E(o.note, o.noteDe || o.note),
-      { lube: o.key, ...(o.key === 'splash' && COOLERS.includes(cfg.cooling) ? { cooling: 'fan' } : {}) }, cfg.lube === o.key)),
+      { lube: o.key, ...(o.key === 'splash' && COOLERS.includes(cfg.cooling) ? { cooling: 'fan' } : {}), ...(['motorPump', 'external'].includes(o.key) ? { filter: true } : {}) }, cfg.lube === o.key)),
   };
   const forced = cfg.lube !== 'splash' || COOLERS.includes(cfg.cooling);
 
   const filter = {
-    id: 'filter', group: 'oil', name: E('Oil filter', 'Ölfilter'), part: 'filter', view: null,
+    id: 'filter', group: 'oil', name: E('Oil filter', 'Ölfilter'), part: 'filter',
     what: E('Removes wear particles and dust from the oil.', 'Entfernt Verschleißpartikel und Staub aus dem Öl.'),
     when: E('For dusty plants, long oil-change intervals and units with a pump.', 'Bei staubigen Anlagen, langen Ölwechselintervallen und Getrieben mit Pumpe.'),
     choices: [
@@ -120,7 +120,7 @@ export function optionBoard(cfg, d) {
     ],
   };
   const heater = {
-    id: 'heater', group: 'oil', name: E('Oil heater', 'Ölheizung'), part: 'heater', view: null,
+    id: 'heater', group: 'oil', name: E('Oil heater', 'Ölheizung'), part: 'heater',
     what: E('Warms the oil before the start when it is cold.', 'Wärmt das Öl vor dem Anlauf auf, wenn es kalt ist.'),
     when: E('Needed when the ambient temperature can fall below the minimum temperature of the oil.', 'Nötig, wenn die Umgebung kälter werden kann als die Mindesttemperatur des Öls.'),
     choices: [
@@ -132,7 +132,7 @@ export function optionBoard(cfg, d) {
   // ---- seals and sensors
   const lantern = !isB && cfg.bellHousing;
   const seal = {
-    id: 'seal', group: 'oil', name: E('Shaft seals', 'Wellendichtungen'), part: `seal${d.train.shafts.length - 1}_${(cfg.outputSide || 1) > 0 ? 'f' : 'r'}`, view: null,
+    id: 'seal', group: 'oil', name: E('Shaft seals', 'Wellendichtungen'), part: `seal${d.train.shafts.length - 1}_${(cfg.outputSide || 1) > 0 ? 'f' : 'r'}`,
     what: E('Keep the oil in and dust and water out.', 'Halten das Öl innen und Staub und Wasser außen.'),
     when: E('Taconite seals for ore, cement and other abrasive dust.', 'Taconite-Dichtungen bei Erz, Zement und anderem abrasivem Staub.'),
     choices: [
@@ -143,7 +143,7 @@ export function optionBoard(cfg, d) {
     ],
   };
   const sensors = {
-    id: 'sensors', group: 'oil', name: E('Monitoring', 'Überwachung'), part: 'cmSensors', view: null,
+    id: 'sensors', group: 'oil', name: E('Monitoring', 'Überwachung'), part: cfg.condition ? 'cmSensors' : null,
     what: E('Sensors report oil level, temperature and bearing condition.', 'Sensoren melden Ölstand, Temperatur und Lagerzustand.'),
     when: E('For drives whose failure stops the plant.', 'Bei Antrieben, deren Ausfall die Anlage stillsetzt.'),
     choices: [
@@ -156,7 +156,7 @@ export function optionBoard(cfg, d) {
   // ---- output shaft
   const supportOff = (k) => (HOLLOW.includes(k) || k === 'F' ? {} : { torqueArm: false });
   const lss = {
-    id: 'lss', group: 'mount', name: E('Output shaft', 'Abtriebswelle'), part: `shaft${d.train.shafts.length - 1}`, view: null,
+    id: 'lss', group: 'mount', name: E('Output shaft', 'Abtriebswelle'), part: `shaft${d.train.shafts.length - 1}`,
     what: E('Connects the gear unit to the driven machine.', 'Verbindet das Getriebe mit der Arbeitsmaschine.'),
     when: E('Solid shaft with a coupling on a foundation; hollow shaft when the unit sits directly on the machine shaft.', 'Vollwelle mit Kupplung auf Fundament; Hohlwelle, wenn das Getriebe direkt auf der Maschinenwelle sitzt.'),
     choices: Object.entries(LSS_DESIGNS).map(([k, v]) => {
@@ -174,7 +174,7 @@ export function optionBoard(cfg, d) {
   }
 
   const lanternOpt = {
-    id: 'lantern', group: 'mount', name: E('Motor lantern', 'Motorlaterne'), part: 'lantern', view: 'drivetrain',
+    id: 'lantern', group: 'mount', name: E('Motor lantern', 'Motorlaterne'), part: 'lantern',
     what: E('Bolts the motor directly to the gear unit; the coupling sits inside.', 'Verbindet den Motor direkt mit dem Getriebe; die Kupplung sitzt innen.'),
     when: E('Saves the alignment of motor and gear unit on site.', 'Erspart das Ausrichten von Motor und Getriebe vor Ort.'),
     choices: [
@@ -188,7 +188,7 @@ export function optionBoard(cfg, d) {
   const sup = cfg.torqueArm ? 'arm' : cfg.swingBase ? 'swing' : cfg.baseFrame ? 'frame' : 'feet';
   const S = (id) => ({ torqueArm: id === 'arm', swingBase: id === 'swing', baseFrame: id === 'frame' });
   const support = {
-    id: 'support', group: 'mount', name: E('Mounting', 'Aufstellung'), part: { arm: 'torqueArm', swing: 'swingBase', frame: 'baseFrame' }[sup] ?? null, view: 'external',
+    id: 'support', group: 'mount', name: E('Mounting', 'Aufstellung'), part: { arm: 'torqueArm', swing: 'swingBase', frame: 'baseFrame' }[sup] ?? null,
     what: E('Takes up the weight and the reaction torque.', 'Nimmt Gewicht und Reaktionsmoment auf.'),
     when: E('Units with a hollow or flanged shaft need a torque arm or a swing base.', 'Getriebe mit Hohl- oder Flanschwelle brauchen eine Drehmomentstütze oder einen Pendelrahmen.'),
     choices: [

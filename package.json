@@ -16,8 +16,6 @@
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-semi-condensed": "^5.3.1",
-    "@fontsource/inter": "^5.3.2",
-    "@fontsource/jetbrains-mono": "^5.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

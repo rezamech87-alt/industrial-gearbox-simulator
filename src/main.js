@@ -1,9 +1,9 @@
-import '@fontsource/inter/400.css';
-import '@fontsource/inter/500.css';
-import '@fontsource/inter/600.css';
-import '@fontsource/inter/700.css';
-import '@fontsource/jetbrains-mono/400.css';
-import '@fontsource/jetbrains-mono/600.css';
+import '@fontsource/barlow/400.css';
+import '@fontsource/barlow/500.css';
+import '@fontsource/barlow/600.css';
+import '@fontsource/barlow/700.css';
+import '@fontsource/barlow-semi-condensed/500.css';
+import '@fontsource/barlow-semi-condensed/600.css';
 import './styles.css';
 
 import * as THREE from 'three';
@@ -12,6 +12,7 @@ import { createMaterials } from './model/materials.js';
 import { buildGearUnit } from './model/gearUnit.js';
 import { buildDrivetrain, setSprags } from './model/drivetrain.js';
 import { DEFAULTS, derive } from './app/config.js';
+import { optionBoard } from './app/options.js';
 import { DriveSim, rpmToRad } from './sim/physics.js';
 import { trainForces, shaftReactions } from './sim/forces.js';
 import { rotationSense } from './sim/geartrain.js';
@@ -19,7 +20,7 @@ import { ViewController } from './views/viewController.js';
 import { Labels, ForceViz, FlowViz, speedLabel } from './viz/overlays.js';
 import { OilViz } from './viz/oil.js';
 import { AirViz } from './viz/air.js';
-import { lang, tr } from './ui/dom.js';
+import { lang, tr, trState, fmt } from './ui/dom.js';
 import { createUI } from './ui/ui.js';
 import { drawPlate } from './ui/nameplate.js';
 import { Cinematic } from './cinematic/cinematic.js';
@@ -61,7 +62,7 @@ const app = {
 window.__app = app;
 
 /** Apply a configuration patch; rebuilds the 3-D model when geometry-relevant keys change. */
-const NO_REBUILD = new Set(['vfdHz', 'accTime', 'decTime', 'vfdRampStop', 'loadFactor', 'loaded', 'loadInertia', 'ambient', 'altitude', 'oilLevel', 'contamination', 'faults', 'backstopLiftOff', 'auxEta', 'coolerKW', 'P2', 'n2Rated', 'lssRotation', 'mode', 'supplyHz', 'filter', 'vg', 'oilType', 'motorN', 'auxRatio', 'auxN', 'oilHours']);
+const NO_REBUILD = new Set(['vfdHz', 'accTime', 'decTime', 'vfdRampStop', 'loadFactor', 'loaded', 'loadInertia', 'ambient', 'altitude', 'oilLevel', 'contamination', 'faults', 'backstopLiftOff', 'auxEta', 'coolerKW', 'P2', 'n2Rated', 'lssRotation', 'mode', 'supplyHz', 'vg', 'backstopSlip', 'oilType', 'motorN', 'auxRatio', 'auxN', 'oilHours']);
 app.set = function set(patch, { rebuild } = {}) {
   Object.assign(cfg, patch);
   const keys = Object.keys(patch);
@@ -113,6 +114,7 @@ function build({ keepSim = false } = {}) {
   const box = new THREE.Box3();
   for (const p of Object.values(unit.parts)) if (!p.kind.startsWith('machine_')) box.expandByObject(p.group);
   stage.fitTo(box, 0);
+  if ((view.mode === 'backstop' && !unit.parts.backstop) || (view.mode === 'aux' && !unit.parts.auxMotor)) view.mode = 'external'; // its option was removed
   view.attach(unit, holder);
   app.sim.configure(d.train, { ...d.sim });
   if (!keepSim) app.sim.reset();
@@ -175,13 +177,13 @@ function updateLabels(s) {
       const T = app.forcesNow?.shaftT?.[it.shaft];
       labels.set(it, speedLabel(sh.label, n, sns, Math.abs(s.nHss) > 0.5 ? T : null));
     } else if (it.motor) {
-      labels.set(it, `<b>${tr('Motor', 'Motor')}</b> ${Math.abs(s.nMotor).toFixed(0)} ${tr('rpm', '1/min')}<br><span class="sub">${(s.Tm / 1000).toFixed(2)} kNm · ${app.cfg.startMode}${app.cfg.startMode === 'VFD' ? ` ${s.fRef.toFixed(1)} Hz` : ''}</span>`);
+      labels.set(it, `<b>${tr('Motor', 'Motor')}</b> ${fmt(Math.abs(s.nMotor), 0)} ${tr('rpm', '1/min')}<br><span class="sub">${fmt(s.Tm / 1000, 2)} kNm · ${app.cfg.startMode}${app.cfg.startMode === 'VFD' ? ` ${s.fRef.toFixed(1)} Hz` : ''}</span>`);
     } else if (it.aux) {
-      labels.set(it, `<b>${tr('Aux. motor', 'Hilfsmotor')}</b> ${Math.abs(s.nAuxMotor).toFixed(0)} ${tr('rpm', '1/min')}<br><span class="sub">${tr('clutch', 'Freilauf')}: ${s.clutch}</span>`);
+      labels.set(it, `<b>${tr('Aux. motor', 'Hilfsmotor')}</b> ${fmt(Math.abs(s.nAuxMotor), 0)} ${tr('rpm', '1/min')}<br><span class="sub">${tr('clutch', 'Freilauf')}: ${trState(s.clutch)}</span>`);
     } else if (it.bs) {
-      const locked = /LOCKED/.test(s.backstop);
+      const locked = /LOCKED|SLIPPING/.test(s.backstop), slip = /SLIPPING/.test(s.backstop);
       it.el.classList.toggle('alarm', locked);
-      labels.set(it, `<b>${tr('Backstop', 'Rücklaufsperre')}</b> ${locked ? tr('LOCKED', 'GESPERRT') : tr('free', 'frei')}${locked ? `<br><span class="sub">${(s.Tbs / 1000).toFixed(2)} kNm</span>` : ''}`);
+      labels.set(it, `<b>${tr('Backstop', 'Rücklaufsperre')}</b> ${slip ? tr('SLIPS', 'RUTSCHT') : locked ? tr('LOCKED', 'GESPERRT') : tr('free', 'frei')}${locked ? `<br><span class="sub">${fmt(s.Tbs / 1000, 2)} kNm</span>` : ''}`);
     }
   }
 }
@@ -239,7 +241,7 @@ app.select = (id) => {
       if (!hm) {
         hm = o.material.clone();
         if (o.material.onBeforeCompile) { hm.onBeforeCompile = o.material.onBeforeCompile; hm.customProgramCacheKey = o.material.customProgramCacheKey; }
-        if (hm.emissive) { hm.emissive = new THREE.Color(0x1f6fd1); hm.emissiveIntensity = 0.6; }
+        if (hm.emissive) { hm.emissive = new THREE.Color(0xf6a900); hm.emissiveIntensity = 0.32; }
         hiCache.set(o.material, hm);
       }
       hm.clippingPlanes = o.material.clippingPlanes;
@@ -271,6 +273,26 @@ app.command = (name, arg) => {
   app.emit('command', { name, ok: r });
   return r;
 };
+/** Move the camera to the part of an option (or back to the whole unit when nothing is fitted). */
+const INTERIOR = new Set(['heater', 'cooling']); // sits in the oil sump: shown in the cutaway view
+app.focusOption = (id) => {
+  const o = optionBoard(cfg, app.d).find((x) => x.id === id);
+  if (!o) return;
+  const part = o.part && app.unit.parts[o.part];
+  const inside = INTERIOR.has(id) && ['heater', 'coolingCoil'].includes(o.part);
+  const mode = part && ((id === 'backstop') || (id === 'aux')) ? id : part && inside ? 'cutaway' : 'external';
+  view.apply(mode, { keepCam: !!part && mode === 'external' });
+  if (part && !['backstop', 'aux'].includes(mode)) view.showPart(o.part);
+  app.emit('view', mode);
+};
+app.chooseOption = (id, patch) => {
+  const p = stage.camera.position.clone(), t = stage.controls.target.clone();
+  app.set(patch);
+  stage.camera.position.copy(p); // start the flight from where the user was looking
+  stage.controls.target.copy(t);
+  stage.controls.update();
+  app.focusOption(id);
+};
 app.setView = (mode) => { view.apply(mode); app.emit('view', mode); };
 
 // ------------------------------------------------------------------ main loop
@@ -290,7 +312,7 @@ function advance(dt) {
   app.theta.auxMotor += rpmToRad(smp.nAuxMotor) * dt * app.anim.scale;
   const kAux = d.train.omega[cfg.auxConn === 'ISS1' ? 1 : 0];
   app.theta.auxOut += rpmToRad(smp.nAuxOut) * Math.sign(kAux || 1) * k;
-  const pumpOn = (cfg.lube === 'motorPump' || cfg.lube === 'external' || cfg.cooling === 'oilAir' || cfg.cooling === 'oilWater') && s.powerOK && !cfg.faults?.pumpFail;
+  const pumpOn = (cfg.lube === 'motorPump' || cfg.lube === 'external' || cfg.cooling === 'oilAir' || cfg.cooling === 'oilWater' || cfg.filter) && s.powerOK && !cfg.faults?.pumpFail;
   app.theta.pump += (pumpOn ? rpmToRad(1450) : 0) * dt * app.anim.scale;
   for (const r of u.rotors) {
     const a = d.train.omega[r.shaft] * app.theta.hss * (r.factor ?? 1);
@@ -309,7 +331,7 @@ function advance(dt) {
   const bs = u.extras.backstop;
   if (bs) {
     const nBs = Math.abs(smp.shaftRpm[bs.shaft] || 0);
-    const mode = /LOCKED/.test(smp.backstop) ? 'locked' : nBs > (cfg.backstopLiftOff ?? 350) ? 'free' : 'contact';
+    const mode = /LOCKED|SLIPPING/.test(smp.backstop) ? 'locked' : nBs > (cfg.backstopLiftOff ?? 350) ? 'free' : 'contact';
     if (mode !== bs.mode) setSprags(bs, mode);
     M.sprag.color.setHex(mode === 'locked' ? 0xff5f56 : 0x9aa3ad);
   }
@@ -321,7 +343,7 @@ function advance(dt) {
   forceAcc += dt;
   if (forceAcc > 0.1) {
     forceAcc = 0;
-    const locked = /LOCKED/.test(smp.backstop);
+    const locked = /LOCKED|SLIPPING/.test(smp.backstop);
     const Tin = Math.abs(smp.nHss) > 0.5 ? Math.abs(smp.Thss || 0) : locked ? Math.abs(smp.Tlss) / d.train.iActual : 0;
     app.forcesNow = trainForces(d.train, Tin);
     app.reactionsNow = shaftReactions(d.train, app.forcesNow);
@@ -358,9 +380,11 @@ function frame(dt) {
   updateLabels(app.sample);
   labels.update();
   app.ui?.frame(dt);
+  stage.followLight();
   stage.renderer.render(stage.scene, stage.camera);
 }
 app.frame = frame;
+app.advance = advance; // simulation only, without drawing (used by the smoke test)
 
 function loop() {
   clock.update();
@@ -377,6 +401,9 @@ window.addEventListener('resize', () => { stage.resize(); app.ui?.layout(); });
 app.ui.layout();
 document.getElementById('loading')?.remove();
 if (params.get('view')) app.setView(params.get('view'));
+// start screen: only for a plain visit, never over a deep link, the film, capture mode or the bare 3-D view
+const deepLink = [...params.keys()].some((k) => k in DEFAULTS || ['view', 'cinematic', 'capture', 'noui', 'nostart'].includes(k));
+if (!deepLink) app.ui.start.open();
 
 // deterministic capture hooks for the video exporter (Playwright drives these)
 window.__capture = {

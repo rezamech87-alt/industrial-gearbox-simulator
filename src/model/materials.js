@@ -117,8 +117,8 @@ export function createMaterials(renderer) {
   const flank = groundFlank();
 
   const paintParams = {
-    color: RAL[5015], metalness: 0.12, roughness: 0.48, clearcoat: 0.25, clearcoatRoughness: 0.45,
-    bumpMap: cast, bumpScale: 0.6,
+    color: RAL[5015], metalness: 0.0, roughness: 0.52, clearcoat: 0.18, clearcoatRoughness: 0.5, // silk-matt
+    bumpMap: cast, bumpScale: 0.9,
   };
 
   const M = {
@@ -126,7 +126,7 @@ export function createMaterials(renderer) {
     accHousing: sectionMaterial(new THREE.MeshPhysicalMaterial(paintParams)),
     housingInner: sectionMaterial(new THREE.MeshStandardMaterial({ color: 0xb4b1aa, metalness: 0.05, roughness: 0.7 }), { capWhenFront: true }), // oil-resistant interior coat (illustrative colour)
     paint: new THREE.MeshPhysicalMaterial(paintParams),
-    paintDark: new THREE.MeshPhysicalMaterial({ ...paintParams, color: 0x1b5b92 }),
+    paintDark: new THREE.MeshPhysicalMaterial({ ...paintParams, color: 0x1a5788 }),
     yellow: new THREE.MeshPhysicalMaterial({ color: RAL[1003], metalness: 0.05, roughness: 0.42, clearcoat: 0.4, clearcoatRoughness: 0.3, bumpMap: cast, bumpScale: 0.2 }),
     motorPaint: new THREE.MeshPhysicalMaterial({ color: 0x5f6b72, metalness: 0.2, roughness: 0.5, clearcoat: 0.3, bumpMap: cast, bumpScale: 0.3 }),
     gear: new THREE.MeshStandardMaterial({ color: 0xb4b8be, metalness: 1.0, roughness: 0.3, roughnessMap: flank }),
@@ -159,6 +159,8 @@ export function createMaterials(renderer) {
     plate: new THREE.MeshStandardMaterial({ map: makePlateTexture(), metalness: 0.55, roughness: 0.35 }),
     sensor: new THREE.MeshStandardMaterial({ color: 0x262a30, metalness: 0.3, roughness: 0.4 }),
     led: new THREE.MeshBasicMaterial({ color: 0x38d39f }),
+    lining: new THREE.MeshStandardMaterial({ color: 0x8a4a2a, metalness: 0.1, roughness: 0.85 }), // friction linings
+    spring: new THREE.MeshStandardMaterial({ color: 0xd8a21a, metalness: 0.4, roughness: 0.4 }),
     ghost: new THREE.MeshBasicMaterial({ color: 0x3d9bff, transparent: true, opacity: 0.08, depthWrite: false }),
     // --- oil system: bath surface, gauge fill, colour codes of the service points (MD 20.1 2/9, BA 5010 §5.3)
     oilSurface: new THREE.MeshPhysicalMaterial({ color: 0xd08a1a, metalness: 0.0, roughness: 0.06, transparent: true, opacity: 0.78, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide, depthWrite: false, sheen: 0.3, sheenColor: new THREE.Color(0xffd9a0) }),

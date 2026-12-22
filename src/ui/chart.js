@@ -1,7 +1,7 @@
-import { h, fmt } from './dom.js';
+import { h, fmt, tr } from './dom.js';
 
-/** Series colours: dark-mode categorical slots 1–3 of the dataviz reference palette (validated all-pairs for ≤3). */
-export const SERIES = ['#338ced', '#e76624', '#00a888'];
+/** Series colours on white (contrast ≥ 3:1): blue, orange, green. */
+export const SERIES = ['#2271b3', '#cf5216', '#00806a'];
 
 /**
  * Minimal canvas line chart: one y-axis, ≤3 series with the same unit, legend for ≥2 series,
@@ -28,7 +28,7 @@ export class LineChart {
     const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
-    if (!d || !d.x.length) { g.fillStyle = '#7d8793'; g.font = '12px Inter'; g.fillText('no data yet', 10, H / 2); return; }
+    if (!d || !d.x.length) { g.fillStyle = '#5b6873'; g.font = '12px Barlow'; g.fillText(tr('no data yet', 'noch keine Daten'), 10, H / 2); return; }
     const pl = 46, pr = 12, pt = 16, pb = 20;
     const xs = d.x;
     const fx = this.logX ? (v) => Math.log10(Math.max(v, 1e-3)) : (v) => v;
@@ -46,8 +46,8 @@ export class LineChart {
     const X = (v) => pl + ((fx(v) - x0) / (x1 - x0)) * (W - pl - pr);
     const Y = (v) => pt + (1 - (v - y0) / (y1 - y0)) * (H - pt - pb);
     // grid + axes (recessive)
-    g.font = '10px "JetBrains Mono", monospace';
-    g.fillStyle = '#8a94a0'; g.strokeStyle = 'rgba(255,255,255,0.06)'; g.lineWidth = 1;
+    g.font = '500 11px "Barlow Semi Condensed", sans-serif';
+    g.fillStyle = '#5b6873'; g.strokeStyle = 'rgba(20,32,43,0.1)'; g.lineWidth = 1;
     for (let v = y0; v <= y1 + span * 0.01; v += span) {
       const y = Math.round(Y(v)) + 0.5;
       g.beginPath(); g.moveTo(pl, y); g.lineTo(W - pr, y); g.stroke();
@@ -70,9 +70,9 @@ export class LineChart {
     for (const m of d.markers || []) {
       if (m.x < (d.xRange ? d.xRange[0] : xs[0]) || m.x > (d.xRange ? d.xRange[1] : xs[xs.length - 1])) continue;
       const x = Math.round(X(m.x)) + 0.5;
-      g.strokeStyle = 'rgba(255,255,255,0.18)'; g.setLineDash([3, 3]);
+      g.strokeStyle = 'rgba(20,32,43,0.35)'; g.setLineDash([3, 3]);
       g.beginPath(); g.moveTo(x, pt); g.lineTo(x, H - pb); g.stroke(); g.setLineDash([]);
-      if (m.label) { g.fillStyle = '#b7c0ca'; g.textAlign = 'left'; g.fillText(m.label, x + 2, pt + 9 + (m.row || 0) * 11); }
+      if (m.label) { g.fillStyle = '#3c4a56'; g.textAlign = 'left'; g.fillText(m.label, x + 2, pt + 9 + (m.row || 0) * 11); }
     }
     // series (2px lines)
     d.series.forEach((s, k) => {
@@ -97,11 +97,11 @@ export class LineChart {
       let bi = 0, bd = Infinity;
       for (let i = 0; i < xs.length; i++) { const dd = Math.abs(fx(xs[i]) - xv); if (dd < bd) { bd = dd; bi = i; } }
       const px = X(xs[bi]);
-      g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1;
+      g.strokeStyle = 'rgba(20,32,43,0.5)'; g.lineWidth = 1;
       g.beginPath(); g.moveTo(px + 0.5, pt); g.lineTo(px + 0.5, H - pb); g.stroke();
       d.series.forEach((s, k) => {
         const v = s.y[bi]; if (!Number.isFinite(v)) return;
-        g.fillStyle = '#12161b'; g.beginPath(); g.arc(px, Y(v), 5, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(px, Y(v), 5, 0, Math.PI * 2); g.fill();
         g.fillStyle = s.color || SERIES[k]; g.beginPath(); g.arc(px, Y(v), 4, 0, Math.PI * 2); g.fill();
       });
       this.tip.style.display = 'block';

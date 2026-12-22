@@ -21,16 +21,26 @@ export class Labels {
     this.items.push(it);
     return it;
   }
-  set(it, html) { if (it.text !== html) { it.el.innerHTML = html; it.text = html; } }
+  set(it, html) { if (it.text !== html) { it.el.innerHTML = html; it.text = html; it.size = null; } }
   update() {
     const w = this.renderer.domElement.clientWidth, hgt = this.renderer.domElement.clientHeight;
+    const placed = []; // labels that would overlap move up above the one already placed
     for (const it of this.items) {
       const p = it.getPos();
       if (!p || !this.visible || it.hidden) { it.el.style.display = 'none'; continue; }
       this.v.copy(p).project(this.camera);
       if (this.v.z > 1 || Math.abs(this.v.x) > 1.1 || Math.abs(this.v.y) > 1.1) { it.el.style.display = 'none'; continue; }
       it.el.style.display = '';
-      it.el.style.transform = `translate(${((this.v.x + 1) / 2) * w}px, ${((1 - this.v.y) / 2) * hgt}px)`;
+      const x = ((this.v.x + 1) / 2) * w;
+      let y = ((1 - this.v.y) / 2) * hgt;
+      if (!it.size?.[0]) it.size = [it.el.offsetWidth, it.el.offsetHeight]; // 0 while the labels are hidden
+      const [bw, bh] = it.size;
+      for (let k = 0; k < placed.length; k++) {
+        const q = placed[k];
+        if (x < q[0] + q[2] + 4 && q[0] < x + bw + 4 && y < q[1] + q[3] + 3 && q[1] < y + bh + 3) { y = q[1] - bh - 4; k = -1; }
+      }
+      placed.push([x, y, bw, bh]);
+      it.el.style.transform = `translate(${x}px, ${y}px)`;
     }
   }
 }

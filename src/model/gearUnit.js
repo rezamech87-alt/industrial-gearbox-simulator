@@ -146,6 +146,14 @@ export function buildGearUnit(M, train, cfg) {
   const xStep = -L / 2 + 0.45 * L;
   anchors.housing = { L, W, h, hLow, hHigh, xStep, wall };
 
+  /** Rib below bearing seat i on wall sz? Not where the shaft fan, or the oil fittings of the front wall, need the space. */
+  const fanSd = fanSideOf(cfg, isB);
+  const ribAtSeat = (i, sz) => {
+    if (train.shafts[i].axis[2] === 0) return false;
+    if (i === 0 && fanSd != null) return false;
+    return sz < 0 || i === nSh - 1 || (i > 0 && nSh > 3);
+  };
+
   // ------------------------------------------------------------------ lower housing
   const monoblock = !!cfg.monoblock;
   const lower = part('housingLower', monoblock ? 'housingMono' : 'housingLower', { explode: V3(0, 0, 0), cuttable: true });
@@ -221,6 +229,19 @@ export function buildGearUnit(M, train, cfg) {
         rib.position.set(x, -h * 0.45, sz * (W / 2 + 0.012));
         lower.group.add(rib);
       }
+      // ribs that carry the bearing forces from the seats into the feet (the fan cover hides the one at the HSS)
+      for (let i = 0; i < nSh; i++) {
+        const x = train.shafts[i].pos[0], y1 = -bossR[i] * 0.96, y0 = -h + footT * 0.9;
+        if (!ribAtSeat(i, sz) || y1 - y0 < 0.05) continue;
+        const web = new THREE.Shape();
+        web.moveTo(0, y0); web.lineTo(footW * 0.5, y0); web.lineTo(0.03 + 0.03 * W, y0 + (y1 - y0) * 0.45); web.lineTo(0.03 + 0.03 * W, y1); web.lineTo(0, y1);
+        const wg = new THREE.ExtrudeGeometry(web, { depth: ribT, bevelEnabled: false });
+        wg.translate(0, 0, -ribT / 2);
+        const seat = mk(wg, M.housing);
+        seat.rotation.y = sz > 0 ? -Math.PI / 2 : Math.PI / 2;
+        seat.position.set(x, 0, sz * (W / 2 - 0.003));
+        lower.group.add(seat);
+      }
     }
   }
 
@@ -265,6 +286,17 @@ export function buildGearUnit(M, train, cfg) {
       }
     }
     upper.group.add(bolts.build());
+    // cast ribs of the upper half: they continue the lower ribs up to the top edge
+    {
+      const ribT = 0.012 + 0.008 * W, y0 = monoblock ? 0 : ft;
+      for (const sz of [-1, 1]) for (let i = 0; i < nSh - 1; i++) {
+        const sa = train.shafts[i], sb = train.shafts[i + 1];
+        if (sa.axis[2] === 0) continue;
+        const rib = mk(new THREE.BoxGeometry(ribT, hHigh - 0.03 - y0, 0.03), M.housing);
+        rib.position.set((sa.pos[0] + sb.pos[0]) / 2, y0 + (hHigh - 0.03 - y0) / 2, sz * (W / 2 + 0.012));
+        upper.group.add(rib);
+      }
+    }
     if (monoblock) {
       // undivided housing: close the shell joint with a flush belt (no split line, no flange)
       const bh = bs * 3, e = 0.0006;
@@ -699,8 +731,9 @@ export function buildGearUnit(M, train, cfg) {
       const sa = train.shafts[i], sb = train.shafts[i + 1];
       if (sa.axis[2] === 0) continue;
       const x = (sa.pos[0] + sb.pos[0]) / 2;
-      rects.push([x - ribT / 2 - 0.008, x + ribT / 2 + 0.008, -h * 0.85, -h * 0.05]);
+      rects.push([x - ribT / 2 - 0.008, x + ribT / 2 + 0.008, -h * 0.85, hHigh]);
     }
+    train.shafts.forEach((sh, i) => { if (ribAtSeat(i, sP)) rects.push([sh.pos[0] - ribT / 2 - 0.008, sh.pos[0] + ribT / 2 + 0.008, -h, 0]); });
     const nb = Math.max(2, Math.round(L / 0.35) + 1), fR = 0.012 + 0.01 * W, gT = 0.01 + 0.008 * W;
     for (let i = 0; i < nb; i++) {
       const xg = -L * 0.44 + (L * 0.88 * i) / (nb - 1) + fR * 2.6 * (i === nb - 1 ? -1 : 1);

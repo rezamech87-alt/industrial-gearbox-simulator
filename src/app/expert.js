@@ -10,7 +10,7 @@ import { nearestRatio } from '../sim/selection.js';
 import { matchDrive } from './config.js';
 import { HOLLOW } from './options.js';
 
-const E = (en, de) => ({ en, de });
+const E = (en, de) => ({ en, de: de.replace(/(MD |BA |Tab\. |§)?(\d+)\.(\d+)/g, (m, ref, a, b) => (ref ? m : `${a},${b}`)) }); // decimal comma, except in references
 const PRACTICE = 'General engineering practice';
 const n1f = (v) => v.toFixed(1);
 /** catalogue f1 row (> 10 h/day) and utilisation factor Kth per application of the simulator */
@@ -24,7 +24,7 @@ export function expertCheck(cfg, d) {
   const machine = cfg.application === 'elevator' ? E('A loaded bucket elevator', 'Ein beladenes Becherwerk') : E('A loaded inclined conveyor', 'Ein beladener Steigförderer');
 
   // ---- configuration messages (catalogue combinations etc.)
-  d.msgs.forEach((m, k) => add(m.level, `cfg${k}`, m.level === 'error' ? E('This combination does not fit', 'Diese Kombination passt nicht') : m.level === 'warn' ? E('Check this combination', 'Diese Kombination prüfen') : E('Good to know', 'Gut zu wissen'), E(m.en, m.de)));
+  d.msgs.forEach((m, k) => add(m.level, `cfg${k}`, m.level === 'error' ? E('This combination does not fit', 'Diese Kombination passt nicht') : m.level === 'warn' ? E('Check this combination', 'Diese Kombination prüfen') : /request/i.test(m.en ?? '') ? E('Ask the manufacturer', 'Beim Hersteller anfragen') : E('Good to know', 'Gut zu wissen'), E(m.en, m.de)));
 
   // ---- strength
   const f1row = F1_TABLE.find((r) => r.key === (cfg.application === 'conveyor' && cfg.P2 > 150 ? 'beltBig' : F1_KEY[cfg.application]));
@@ -71,7 +71,7 @@ export function expertCheck(cfg, d) {
       if (pg < need) {
         const better = ['fan', 'coil', 'fanCoil'].find((c) => (PG(c) ?? 0) >= need);
         const name = { fan: ['Fit a shaft fan', 'Wellenlüfter anbauen'], coil: ['Fit a cooling coil', 'Kühlschlange einbauen'], fanCoil: ['Fit a fan and a cooling coil', 'Lüfter und Kühlschlange einbauen'] }[better] ?? ['Use an oil-air cooler', 'Öl-Luft-Kühler verwenden'];
-        add('warn', 'thermal', E('The gear unit gets too hot', 'Das Getriebe wird zu heiß'), why, { src: 'MD 20.1 3/14–3/65', fix: { en: name[0], de: name[1], patch: better ? { cooling: better } : { cooling: 'oilAir', ...(cfg.lube === 'splash' ? { lube: 'motorPump' } : {}) } } });
+        add('warn', 'thermal', E('The gear unit gets too hot', 'Das Getriebe wird zu heiß'), why, { src: 'MD 20.1 3/14–3/65', fix: { en: name[0], de: name[1], patch: better ? { cooling: better } : { cooling: 'oilAir', ...(cfg.lube === 'splash' ? { lube: 'motorPump', filter: true } : {}) } } });
       } else add('ok', 'thermalOk', E('The cooling is sufficient', 'Die Kühlung ist ausreichend'), why, { src: 'MD 20.1 3/14–3/65' });
     }
   } else add('info', 'coolerSize', E('The oil cooler has to be sized', 'Der Ölkühler muss ausgelegt werden'), E('The manufacturer sizes the cooler for the real heat load. The capacity in the simulator is a setting.', 'Der Hersteller legt den Kühler für die tatsächliche Verlustwärme aus. Die Leistung im Simulator ist ein Einstellwert.'));
